@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Patient Appointments & Google Calendar Scheduling">
+    <title>Patient Appointments & Calendar</title>
+    <!-- Favicon -->
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%230d9488'%3E%3Cpath d='M19 10.5h-5.5V5c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v5.5H5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5h5.5V19c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5v-5.5H19c.83 0 1.5-.67 1.5-1.5s-.67-1.5-1.5-1.5z'/%3E%3C/svg%3E" type="image/svg+xml">
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- CSS -->
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="background-shapes">
+        <div class="shape shape-1"></div>
+        <div class="shape shape-2"></div>
+        <div class="shape shape-3"></div>
+    </div>
+
+    <div class="app-layout">
+        <!-- Sidebar Navigation -->
+        <aside class="app-sidebar" id="appSidebar">
+            <div class="sidebar-brand">
+                <div class="sidebar-brand-icon">
+                    <img src="assets/img/logo.png" alt="Manjaly Dental Care" class="sidebar-brand-logo">
+                </div>
+                <div class="sidebar-brand-info">
+                    <h2>Manjaly</h2>
+                    <span>Multi Speciality Dental Care</span>
+                </div>
+                <button type="button" class="sidebar-collapse-btn" id="sidebarCollapseBtn" title="Minimize Sidebar" aria-label="Minimize sidebar">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+                </button>
+                <button type="button" class="sidebar-close-btn" id="sidebarCloseBtn" aria-label="Close menu">&times;</button>
+            </div>
+
+            <div class="sidebar-status-pill">
+                <span class="status-dot"></span>
+                <span>Live Clinic Portal</span>
+            </div>
+
+            <nav class="sidebar-nav">
+                <a href="index.html" class="sidebar-link" data-tooltip="Registration & Revisit">
+                    <span class="nav-icon">📋</span>
+                    <span>Registration & Revisit</span>
+                </a>
+                <a href="appointments.html" class="sidebar-link active" data-tooltip="Appointments & Calendar">
+                    <span class="nav-icon">📅</span>
+                    <span>Appointments & Calendar</span>
+                </a>
+                <a href="patients.html" class="sidebar-link" data-tooltip="Patient Directory">
+                    <span class="nav-icon">👥</span>
+                    <span>Patient Directory</span>
+                </a>
+                <a href="search.html" class="sidebar-link" data-tooltip="Search Records & Invoices">
+                    <span class="nav-icon">🔍</span>
+                    <span>Search Records & Invoices</span>
+                </a>
+                <a href="accounts.html" class="sidebar-link" data-tooltip="Accounts & Revenue">
+                    <span class="nav-icon">📊</span>
+                    <span>Accounts & Revenue</span>
+                </a>
+                <a href="pharmacy.html" class="sidebar-link" data-tooltip="Pharmacy & Stock" style="display: none !important;">
+                    <span class="nav-icon">💊</span>
+                    <span>Pharmacy & Stock</span>
+                </a>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="sidebar-doctor-card">
+                    <div class="doctor-avatar-circle">👨‍⚕️</div>
+                    <div class="doctor-meta-info">
+                        <div class="doc-name">Dr. Jeswin (Owner &amp; Admin)</div>
+                        <div class="doc-phone"><a href="tel:9072467117" style="color: inherit; text-decoration: none;">📞 +91 9072467117</a> / <a href="tel:6238497517" style="color: inherit; text-decoration: none;">+91 6238497517</a></div>
+                        <div class="doc-email">manjalymdc@gmail.com</div>
+                    </div>
+                <div class="sidebar-brand-credit">
+                    <div class="credit-clinic-name">Manjaly Multi Speciality Dental Care</div>
+                    <a href="https://sanju-antony.vercel.app/" target="_blank" rel="noopener noreferrer" class="credit-developer" title="Developed by Sanju Antony - Click to view portfolio">Developed with ❤️ by <strong>Sanju Antony</strong></a>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Mobile Top Navigation Bar -->
+        <header class="mobile-top-bar">
+            <button type="button" class="sidebar-toggle-btn" id="sidebarToggleBtn" aria-label="Toggle Navigation">
+                <span class="hamburger-line"></span>
+                <span class="hamburger-line"></span>
+                <span class="hamburger-line"></span>
+            </button>
+            <div class="mobile-brand-title">
+                <img src="assets/img/logo.png" alt="Manjaly Dental Care" class="mobile-logo-img">
+                <span>Manjaly Dental Care</span>
+            </div>
+            <a href="search.html" class="mobile-action-link" title="Search Patients">
+                <span>🔍</span> Search
+            </a>
+        </header>
+
+        <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+        <!-- Main Content Area -->
+        <div class="app-main-content">
+            <div class="container fade-in">
+
+        <header class="header">
+            <div class="clinic-brand-hero">
+                <img src="assets/img/logo.png" alt="Manjaly Multi Speciality Dental Care" class="clinic-main-logo">
+                <div class="clinic-brand-headings">
+                    <span class="clinic-pill-badge">Manjaly Multi Speciality Dental Care</span>
+                    <h1>Patient Appointments</h1>
+                    <p>Schedule visits, track daily appointments, and receive Google Calendar push notifications</p>
+                </div>
+            </div>
+            <div class="cal-sync-badge">
+                <span>🔔</span> Device Google Calendar Sync Active • Appointments automatically sync to whichever Phone or Device is booking with push notifications & reminders
+            </div>
+
+            <!-- Calendar Sync Actions -->
+            <div class="cal-actions-bar" style="display: flex; gap: 0.8rem; justify-content: center; flex-wrap: wrap; margin-top: 1rem;">
+                <button type="button" class="action-btn" id="syncGoogleCalBtn" style="background: #0d9488; color: white; padding: 0.6rem 1.3rem; border-radius: 8px; font-size: 0.9rem; font-weight: 600; display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; border: none;">
+                    <span class="icon">🔄</span>
+                    <span class="btn-text">Sync with Phone / Device Google Calendar</span>
+                    <div class="loader loader-small" id="syncCalLoader" style="display: none;"></div>
+                </button>
+                <a href="https://calendar.google.com/calendar/" target="_blank" rel="noopener noreferrer" class="action-btn" style="background: #1e3a8a; color: white; padding: 0.6rem 1.3rem; border-radius: 8px; font-size: 0.9rem; font-weight: 600; display: inline-flex; align-items: center; gap: 0.5rem; text-decoration: none;" title="Open this Phone / Device Google Calendar">
+                    <span>📅</span> Open Device Google Calendar
+                </a>
+            </div>
+            <div id="syncCalMessage" class="form-message" style="display: none; max-width: 600px; margin: 0.8rem auto 0 auto;"></div>
+        </header>
+
+        <main class="form-wrapper glass-panel">
+            <!-- Appointments Navigation Tabs -->
+            <div class="apt-tabs-bar">
+                <button type="button" class="apt-tab-btn active" data-tab="bookTab">
+                    <span>➕</span> Book Appointment
+                </button>
+                <button type="button" class="apt-tab-btn" data-tab="todayTab" id="todayTabBtn">
+                    <span>📅</span> Today's Schedule <span class="tab-badge" id="todayBadge">0</span>
+                </button>
+                <button type="button" class="apt-tab-btn" data-tab="tomorrowTab" id="tomorrowTabBtn">
+                    <span>🌅</span> Tomorrow's Appointments <span class="tab-badge" id="tomorrowBadge">0</span>
+                </button>
+                <button type="button" class="apt-tab-btn" data-tab="upcomingTab" id="upcomingTabBtn">
+                    <span>🗓️</span> Upcoming <span class="tab-badge" id="upcomingBadge">0</span>
+                </button>
+                <button type="button" class="apt-tab-btn" data-tab="datewiseTab">
+                    <span>🔍</span> Datewise Schedule
+                </button>
+                <button type="button" class="apt-tab-btn" data-tab="historyTab">
+                    <span>📜</span> History & Search
+                </button>
+            </div>
+
+            <!-- Tab 1: Book Appointment Form -->
+            <div id="bookTab" class="apt-tab-content active">
+                <form id="appointmentForm" class="patient-form">
+                    <div class="form-section">
+                        <h2><span class="icon">➕</span> Schedule New Appointment</h2>
+                        
+                        <div class="input-grid">
+                            <div class="input-group patient-suggest-wrap">
+                                <input type="text" id="aptPatientName" name="patientName" required placeholder=" " autocomplete="off">
+                                <label for="aptPatientName">Patient Full Name</label>
+                                <div id="aptNameDropdown" class="patient-suggest-dropdown" style="display: none;"></div>
+                            </div>
+                            <div class="input-group patient-suggest-wrap">
+                                <input type="tel" id="aptPhone" name="phone" required placeholder=" " autocomplete="off">
+                                <label for="aptPhone">Phone Number</label>
+                                <div id="aptPhoneDropdown" class="patient-suggest-dropdown" style="display: none;"></div>
+                            </div>
+                            <div class="input-group">
+                                <input type="text" id="aptOpNumber" name="opNumber" placeholder=" " autocomplete="off">
+                                <label for="aptOpNumber">OP Number (Auto-filled or Enter Custom)</label>
+                            </div>
+                            <div id="aptRegisteredBadge" class="registered-patient-pill" style="display: none;">
+                                <span class="pill-icon">✓</span>
+                                <span class="pill-text">Registered Patient: <strong id="aptRegisteredName">-</strong> (<strong id="aptRegisteredOp">-</strong>) • Phone: <span id="aptRegisteredPhone">-</span></span>
+                                <button type="button" class="btn-clear-suggested" id="aptClearSuggestedBtn" title="Clear autofill" aria-label="Clear patient">&times;</button>
+                            </div>
+                            <div class="input-group">
+                                <input type="email" id="aptEmail" name="email" placeholder=" ">
+                                <label for="aptEmail">Email (Optional - for Google Calendar invite)</label>
+                            </div>
+                            <div class="input-group">
+                                <input type="date" id="aptDate" name="date" required placeholder=" ">
+                                <label for="aptDate" class="active-label">Appointment Date</label>
+                            </div>
+                            <div class="input-group">
+                                <input type="time" id="aptTime" name="time" required value="10:00" placeholder=" ">
+                                <label for="aptTime" class="active-label">Appointment Time</label>
+                            </div>
+                            <div class="input-group">
+                                <select id="aptDoctorSelect">
+                                    <option value="" disabled selected>Select Attending Doctor</option>
+                                    <optgroup label="Doctors">
+                                        <option value="Dr. Jeswin Jose BDS">Dr. Jeswin Jose BDS (Doctor)</option>
+                                        <option value="Dr. Olevia Emmatty Joseph BDS">Dr. Olevia Emmatty Joseph BDS (Doctor)</option>
+                                        <option value="Dr. Antony Davis BDS">Dr. Antony Davis BDS (Doctor)</option>
+                                    </optgroup>
+                                    <optgroup label="Consultant Specialists">
+                                        <option value="Dr. Megha Manjunath MDS (Dept.of Orthodontics)">Dr. Megha Manjunath MDS - Dept.of Orthodontics (പല്ല് നിരയാക്കുന്ന വിഭാഗം)</option>
+                                        <option value="Dr. Akshay.M MDS (Dept.of Oral Surgery)">Dr. Akshay.M MDS - Dept.of Oral Surgery (മുഖ താടിയെല്ല് ശസ്ത്രക്രിയ വിഭാഗം)</option>
+                                        <option value="Dr. Jimmy George MDS (Dept.of Endodontics)">Dr. Jimmy George MDS - Dept.of Endodontics (ദന്തവേരുചികിത്സാ വിഭാഗം)</option>
+                                        <option value="Dr. Reji Gopalan MDS (Dept.of Prosthodontics)">Dr. Reji Gopalan MDS - Dept.of Prosthodontics (കൃത്രിമ ദന്തരൂപകല്പന വിഭാഗം)</option>
+                                        <option value="Dr. Amritha Prabhakar MDS (Dept.of Pedodontics)">Dr. Amritha Prabhakar MDS - Dept.of Pedodontics (കുട്ടികളുടെ ദന്തരോഗ വിഭാഗം)</option>
+                                        <option value="Dr. Anurag Vinod Kumar MDS (Dept.of Pedodontics)">Dr. Anurag Vinod Kumar MDS - Dept.of Pedodontics (കുട്ടികളുടെ ദന്തരോഗ വിഭാഗം)</option>
+                                        <option value="Dr. Sharath MDS (Dept.of Periodontics)">Dr. Sharath MDS - Dept.of Periodontics</option>
+                                    </optgroup>
+                                    <option value="Other">Other / Type Doctor Name Manually...</option>
+                                </select>
+                                <label for="aptDoctorSelect" class="active-label">Doctor / Attending Dentist</label>
+                            </div>
+                            <div class="input-group" id="aptDoctorGroup" style="display: none;">
+                                <input type="text" id="aptDoctor" name="doctor" placeholder=" ">
+                                <label for="aptDoctor">Type Doctor Name Manually</label>
+                            </div>
+                            <div class="input-group full-width" id="aptReasonGroup">
+                                <!-- Quick Treatment Chips (like the app) -->
+                                <div class="quick-treatments-bar" id="aptQuickTreatments">
+                                    <button type="button" class="treatment-chip" data-treatment="CONSULTATION">CONSULTATION</button>
+                                    <button type="button" class="treatment-chip" data-treatment="SCALING">SCALING</button>
+                                    <button type="button" class="treatment-chip" data-treatment="RCT">RCT</button>
+                                    <button type="button" class="treatment-chip" data-treatment="COMPOSITE">COMPOSITE</button>
+                                    <button type="button" class="treatment-chip" data-treatment="CROWN PFM">CROWN PFM</button>
+                                    <button type="button" class="treatment-chip" data-treatment="POST & CORE">POST & CORE</button>
+                                    <button type="button" class="treatment-chip" data-treatment="NORMAL EXTRACTION">NORMAL EXTRACTION</button>
+                                    <button type="button" class="treatment-chip" data-treatment="CLEAR ALIGNERS">CLEAR ALIGNERS</button>
+                                    <button type="button" class="treatment-chip" data-treatment="SELECT ANY OPTION / OTHER">OTHER / ANY OPTION</button>
+                                </div>
+                                <div class="treatment-suggest-wrap">
+                                    <input type="text" id="aptReason" name="reason" placeholder=" " autocomplete="off" list="treatmentsDatalist" required>
+                                    <label for="aptReason" class="active-label">Reason for Visit / Treatment (Select any option or type to search all 62 treatments) *</label>
+                                    <div id="aptTreatmentDropdown" class="treatment-suggest-dropdown" style="display: none;"></div>
+                                </div>
+                            </div>
+                            <datalist id="treatmentsDatalist">
+                                <option value="SELECT ANY OPTION / OTHER">
+                                <option value="GENERAL CONSULTATION / CHECKUP">
+                                <option value="OTHER / ANY TREATMENT">
+                                <option value="POST & CORE">
+                                <option value="CROWN METAL">
+                                <option value="CROWN PFM">
+                                <option value="CROWN PFZ">
+                                <option value="EMAX CROWN, VENEER, INLAY">
+                                <option value="CROWN REMOVAL">
+                                <option value="ACRYLIC PARTIAL DENTURE">
+                                <option value="FLEXIBLE PARTIAL DENTURE">
+                                <option value="COMPLETE DENTURE">
+                                <option value="FLEXIBLE">
+                                <option value="BPS">
+                                <option value="SS CROWNS">
+                                <option value="SCALING">
+                                <option value="GINGIVECTOMY">
+                                <option value="SUBGINGIVAL SCALING/ CURETTAGE">
+                                <option value="GRAFT">
+                                <option value="DEPIGMENTATION">
+                                <option value="PERIODONTAL FLAP">
+                                <option value="SPLINTING">
+                                <option value="LASER">
+                                <option value="PULPOTOMY/ PULPECTOMY">
+                                <option value="PIT & FISSURE SEALANTS">
+                                <option value="FLUORIDE APPPLICATIONS">
+                                <option value="SPACE MAINTAINERS">
+                                <option value="PREFORMED ZIRCONIA">
+                                <option value="BLEACHING">
+                                <option value="DENTAL IMPLANTS">
+                                <option value="REGISTRATION">
+                                <option value="CONSULTATION">
+                                <option value="SPECIALIST CONSULTATION">
+                                <option value="DENTAL RADIOGRAPHS">
+                                <option value="GLASS IONOMER">
+                                <option value="AMALGAM">
+                                <option value="COMPOSITE">
+                                <option value="RCT">
+                                <option value="RE RCT">
+                                <option value="MICROSCOPE RCT">
+                                <option value="APICECTOMY">
+                                <option value="MTA">
+                                <option value="DECIDUOUS TOOTH EXTRACTION">
+                                <option value="NORMAL EXTRACTION">
+                                <option value="DIFFICULT EXTRACTION">
+                                <option value="3RD MOLAR">
+                                <option value="CANINE IMPACTION">
+                                <option value="INCISION AND DRAINAGE">
+                                <option value="VESTIBULOPLASTY">
+                                <option value="ALVEOLOPLASTY">
+                                <option value="OPERCULECTOMY">
+                                <option value="FIXED ORTHODONTICS PREADJUSTED">
+                                <option value="FIXED ORTHODONTICS PREADJUSTED- TOOTH COLORED">
+                                <option value="FIXED- SELF LIGATING">
+                                <option value="HAWLEYS APPLIANCE- ACTIVE">
+                                <option value="RETENTION APPLIANCE- PASSIVE">
+                                <option value="FIXED LINGUAL RETAINERS">
+                                <option value="VACCUFORM RETAINERS-">
+                                <option value="ORAL SCREEN">
+                                <option value="MYO FUNCTIONAL FIXED">
+                                <option value="MYOFUNCTIONAL REMOVABLE">
+                                <option value="CLEAR ALIGNERS">
+                            </datalist>
+                            <div class="input-group full-width">
+                                <textarea id="aptNotes" name="notes" rows="2" placeholder=" "></textarea>
+                                <label for="aptNotes">Special Clinical Notes (Optional)</label>
+                            </div>
+                        </div>
+
+                        <div class="google-cal-alert" style="cursor: pointer; background: #f0fdf4; border: 1.5px solid #86efac; border-radius: 12px; padding: 1rem 1.2rem; margin-top: 1.2rem; display: flex; align-items: flex-start; gap: 0.9rem;" onclick="if(event.target.id!=='syncDeviceGoogleCal'){const cb=document.getElementById('syncDeviceGoogleCal');cb.checked=!cb.checked;}">
+                            <input type="checkbox" id="syncDeviceGoogleCal" name="syncDeviceGoogleCal" checked onclick="event.stopPropagation();" style="width: 20px; height: 20px; accent-color: #0d9488; cursor: pointer; margin-top: 2px;">
+                            <div style="flex: 1;">
+                                <div style="font-weight: 700; color: #166534; font-size: 0.95rem; margin-bottom: 3px; display: flex; align-items: center; gap: 6px;">
+                                    <span>🗓️</span> Sync with this Phone / Device Google Calendar
+                                </div>
+                                <span style="font-size: 0.85rem; color: #15803d; line-height: 1.45; display: block;">
+                                    When booked, automatically sync and add this appointment to the Google Calendar connected on this phone or device, with 15-minute, 1-hour, and 24-hour reminder push notifications.
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" class="submit-btn" id="aptSubmitBtn">
+                            <span class="btn-text">📅 Book & Sync to Calendar</span>
+                            <div class="loader" id="aptLoader" style="display: none;"></div>
+                        </button>
+                    </div>
+
+                    <div id="aptFormMessage" class="form-message"></div>
+                </form>
+            </div>
+
+            <!-- Tab 2: Today's Appointments -->
+            <div id="todayTab" class="apt-tab-content">
+                <div class="section-sub-header">
+                    <h2><span>📅</span> Today's Scheduled Appointments</h2>
+                    <button type="button" class="mini-btn" id="refreshTodayBtn" style="background: #0d9488; color: white;">
+                        <span>🔄</span> Refresh Today
+                    </button>
+                </div>
+                <div id="todayAppointmentsContainer">
+                    <div style="text-align: center; padding: 2rem; color: #64748b;">
+                        <div class="loader loader-small" style="margin: auto; margin-bottom: 0.5rem;"></div>
+                        Loading today's schedule...
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab: Tomorrow's Appointments Section -->
+            <div id="tomorrowTab" class="apt-tab-content">
+                <div class="section-sub-header" style="flex-wrap: wrap; gap: 0.8rem; align-items: center;">
+                    <div>
+                        <h2><span>🌅</span> Tomorrow's Appointments</h2>
+                        <span id="tomorrowDateDisplay" style="font-size: 0.85rem; color: #64748b; font-weight: 600; display: block; margin-top: 3px;"></span>
+                    </div>
+                    <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; margin-left: auto;">
+                        <button type="button" class="mini-btn" id="shareTomorrowWhatsAppBtn" style="background: #25D366; color: white; font-weight: 700; padding: 0.6rem 1.25rem; border-radius: 8px; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 0.5rem; box-shadow: 0 3px 8px rgba(37,211,102,0.35);" title="Share summary of all tomorrow's appointments on WhatsApp">
+                            <span style="font-size: 1.15rem;">📲</span> Share All Tomorrow's Appointments on WhatsApp
+                        </button>
+                        <button type="button" class="mini-btn" id="sendAllTomorrowBtn" style="background: #0f766e; color: white; font-weight: 700; padding: 0.6rem 1.25rem; border-radius: 8px; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 0.5rem; box-shadow: 0 3px 8px rgba(15,118,110,0.35);" title="Send WhatsApp appointment reminders to all tomorrow's patients">
+                            <span style="font-size: 1.15rem;">💬</span> Send All Tomorrow's Appointments to Patient
+                        </button>
+                        <button type="button" class="mini-btn" id="refreshTomorrowBtn" style="background: #0d9488; color: white;">
+                            <span>🔄</span> Refresh Tomorrow
+                        </button>
+                    </div>
+                </div>
+                <div id="tomorrowAppointmentsContainer">
+                    <div style="text-align: center; padding: 2rem; color: #64748b;">
+                        <div class="loader loader-small" style="margin: auto; margin-bottom: 0.5rem;"></div>
+                        Loading tomorrow's schedule...
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab: Upcoming Schedule -->
+            <div id="upcomingTab" class="apt-tab-content">
+                <div class="section-sub-header">
+                    <h2><span>🗓️</span> Upcoming Scheduled Appointments</h2>
+                    <button type="button" class="mini-btn" id="refreshUpcomingBtn" style="background: #0d9488; color: white;">
+                        <span>🔄</span> Refresh Upcoming
+                    </button>
+                </div>
+                <div id="upcomingAppointmentsContainer">
+                    <div style="text-align: center; padding: 2rem; color: #64748b;">
+                        <div class="loader loader-small" style="margin: auto; margin-bottom: 0.5rem;"></div>
+                        Loading upcoming schedule...
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab 3: Datewise Schedule -->
+            <div id="datewiseTab" class="apt-tab-content">
+                <div class="section-sub-header">
+                    <h2><span>🗓️</span> Datewise Schedule Filter</h2>
+                </div>
+                <div class="date-filter-bar">
+                    <label for="filterDateInput" style="font-weight: 600; font-size: 0.95rem; color: var(--primary-dark);">Select Date:</label>
+                    <input type="date" id="filterDateInput" style="padding: 0.6rem 1rem; border-radius: 8px; border: 1px solid #cbd5e1; font-family: inherit;">
+                    <button type="button" class="action-btn" id="filterDateBtn" style="padding: 0.6rem 1.4rem; min-width: 100px;">
+                        <span>Filter</span>
+                    </button>
+                    <div class="quick-date-pills" style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-left: auto;">
+                        <button type="button" class="mini-btn quick-date-btn" data-offset="0" style="background: #e0f2fe; color: #0369a1;">Today</button>
+                        <button type="button" class="mini-btn quick-date-btn" data-offset="1" style="background: #dcfce7; color: #15803d;">Tomorrow</button>
+                        <button type="button" class="mini-btn quick-date-btn" data-offset="2" style="background: #f1f5f9; color: #334155;">+2 Days</button>
+                        <button type="button" class="mini-btn quick-date-btn" data-offset="7" style="background: #f1f5f9; color: #334155;">+1 Week</button>
+                    </div>
+                </div>
+                <div id="datewiseAppointmentsContainer">
+                    <p style="text-align: center; color: #64748b; padding: 2rem;">Please pick a date above to view its appointments.</p>
+                </div>
+            </div>
+
+            <!-- Tab 4: All History & Search -->
+            <div id="historyTab" class="apt-tab-content">
+                <div class="section-sub-header">
+                    <h2><span>📜</span> Search All Appointments History</h2>
+                </div>
+                <div class="search-box">
+                    <input type="text" id="aptHistorySearchInput" placeholder="Search by patient name, phone, or doctor...">
+                    <button type="button" id="aptHistorySearchBtn" class="action-btn">
+                        <span class="btn-text">Search</span>
+                        <div class="loader loader-small" id="aptSearchLoader" style="display: none;"></div>
+                    </button>
+                </div>
+                <div id="historyAppointmentsContainer">
+                    <!-- History injected here -->
+                </div>
+            </div>
+        </main>
+        </div><!-- /.app-main-content -->
+    </div><!-- /.app-layout -->
+
+    <!-- Reschedule Appointment Modal -->
+    <div id="rescheduleModalOverlay" class="invoice-modal-overlay">
+        <div class="invoice-modal" style="max-width: 520px;">
+            <div class="modal-header-bar">
+                <h3><span>🔄</span> Reschedule Appointment</h3>
+                <button type="button" class="btn-close-modal" id="closeRescheduleModalBtn">&times;</button>
+            </div>
+            
+            <form id="rescheduleForm" style="padding: 1.5rem 2rem;">
+                <input type="hidden" id="rescheduleAptId" name="appointmentId">
+                <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 1rem; margin-bottom: 1.2rem;">
+                    <div style="font-weight: 700; color: #1e3a8a; font-size: 1.05rem;" id="reschedulePatientName">Patient Name</div>
+                    <div style="font-size: 0.85rem; color: #64748b; margin-top: 0.3rem; display: flex; gap: 1rem; flex-wrap: wrap;">
+                        <span>📞 Phone: <strong id="reschedulePhone" style="color: #0f172a;">-</strong></span>
+                        <span>Current: <strong id="rescheduleCurrentDateTime" style="color: #0d9488;">-</strong></span>
+                    </div>
+                </div>
+
+                <div class="input-grid" style="grid-template-columns: 1fr; gap: 1.1rem; margin-bottom: 1.2rem;">
+                    <div class="input-group">
+                        <input type="date" id="rescheduleDate" name="newDate" required>
+                        <label for="rescheduleDate" class="active-label">New Appointment Date</label>
+                    </div>
+                    <div class="input-group">
+                        <input type="time" id="rescheduleTime" name="newTime" required value="10:00">
+                        <label for="rescheduleTime" class="active-label">New Appointment Time</label>
+                    </div>
+                    <div class="input-group">
+                        <input type="text" id="rescheduleDoctor" name="doctor" placeholder=" ">
+                        <label for="rescheduleDoctor" class="active-label">Doctor / Attending Dentist</label>
+                    </div>
+                    <div class="input-group">
+                        <textarea id="rescheduleNotes" name="notes" rows="2" placeholder=" "></textarea>
+                        <label for="rescheduleNotes">Reschedule Reason / Clinical Note (Optional)</label>
+                    </div>
+                </div>
+
+                <div class="google-cal-alert" style="margin-top: 0; margin-bottom: 1.4rem; font-size: 0.85rem;">
+                    <span class="icon">🔔</span>
+                    <span>Google Calendar will be automatically updated with the new date & time, maintaining phone push notification reminders.</span>
+                </div>
+
+                <div style="display: flex; justify-content: flex-end; gap: 0.8rem;">
+                    <button type="button" class="btn-close-inv" id="cancelRescheduleBtn">Cancel</button>
+                    <button type="submit" class="submit-btn" id="submitRescheduleBtn" style="padding: 0.7rem 1.8rem; min-width: 170px;">
+                        <span class="btn-text">Confirm Reschedule</span>
+                        <div class="loader loader-small" id="rescheduleLoader" style="display: none;"></div>
+                    </button>
+                </div>
+                <div id="rescheduleMessage" class="form-message" style="margin-top: 1rem; display: none;"></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Send All Tomorrow's Appointments Modal -->
+    <div id="sendTomorrowModalOverlay" class="invoice-modal-overlay">
+        <div class="invoice-modal" style="max-width: 620px;">
+            <div class="modal-header-bar" style="background: linear-gradient(135deg, #0f766e, #0d9488);">
+                <h3 style="color: white; margin: 0; font-size: 1.15rem; display: flex; align-items: center; gap: 0.5rem;">
+                    <span>💬</span> Send Tomorrow's Reminders via WhatsApp
+                </h3>
+                <button type="button" class="btn-close-modal" id="closeSendTomorrowModalBtn" style="color: white;">&times;</button>
+            </div>
+            
+            <div style="padding: 1.5rem 1.8rem;">
+                <div style="background: #f0fdf4; border: 1.5px solid #86efac; border-radius: 12px; padding: 1rem 1.2rem; margin-bottom: 1.2rem;">
+                    <div style="font-weight: 700; color: #166534; font-size: 0.95rem; display: flex; align-items: center; gap: 6px;">
+                        <span>📱</span> Instant WhatsApp Reminders for Tomorrow
+                    </div>
+                    <p style="margin: 4px 0 0 0; font-size: 0.85rem; color: #15803d; line-height: 1.45;">
+                        Patients will receive an appointment reminder including time, attending doctor, treatment, clinic location, and phone numbers. Click <strong>"Send WhatsApp"</strong> on each or use <strong>"Send Next"</strong> to progress sequentially.
+                    </p>
+                </div>
+
+                <div id="sendTomorrowPatientList" style="max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1.2rem;">
+                    <!-- Dynamically generated patient cards -->
+                </div>
+
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.8rem; border-top: 1px solid #e2e8f0; padding-top: 1rem;">
+                    <div id="sendTomorrowSummary" style="font-size: 0.88rem; color: #475569; font-weight: 600;">
+                        0 Patients scheduled for tomorrow
+                    </div>
+                    <div style="display: flex; gap: 0.6rem;">
+                        <button type="button" class="btn-close-inv" id="cancelSendTomorrowBtn">Close</button>
+                        <button type="button" id="startBatchSendBtn" class="action-btn" style="background: #25D366; color: white; font-weight: 700; padding: 0.65rem 1.3rem; border-radius: 8px; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 0.45rem;">
+                            <span>⚡</span> Send Next WhatsApp Reminder
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="sidebar.js"></script>
+    <script src="appointments.js"></script>
+</body>
+</html>

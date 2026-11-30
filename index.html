@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Patient Registration and Revisit Portal">
+    <title>Patient Registration and Revisit</title>
+    <!-- Favicon -->
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%230d9488'%3E%3Cpath d='M19 10.5h-5.5V5c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v5.5H5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5h5.5V19c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5v-5.5H19c.83 0 1.5-.67 1.5-1.5s-.67-1.5-1.5-1.5z'/%3E%3C/svg%3E" type="image/svg+xml">
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- CSS -->
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="background-shapes">
+        <div class="shape shape-1"></div>
+        <div class="shape shape-2"></div>
+        <div class="shape shape-3"></div>
+    </div>
+
+    <div class="app-layout">
+        <!-- Sidebar Navigation -->
+        <aside class="app-sidebar" id="appSidebar">
+            <div class="sidebar-brand">
+                <div class="sidebar-brand-icon">
+                    <img src="assets/img/logo.png" alt="Manjaly Dental Care" class="sidebar-brand-logo">
+                </div>
+                <div class="sidebar-brand-info">
+                    <h2>Manjaly</h2>
+                    <span>Multi Speciality Dental Care</span>
+                </div>
+                <button type="button" class="sidebar-collapse-btn" id="sidebarCollapseBtn" title="Minimize Sidebar" aria-label="Minimize sidebar">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+                </button>
+                <button type="button" class="sidebar-close-btn" id="sidebarCloseBtn" aria-label="Close menu">&times;</button>
+            </div>
+
+            <div class="sidebar-status-pill">
+                <span class="status-dot"></span>
+                <span>Live Clinic Portal</span>
+            </div>
+
+            <nav class="sidebar-nav">
+                <a href="index.html" class="sidebar-link active" data-tooltip="Registration & Revisit">
+                    <span class="nav-icon">📋</span>
+                    <span>Registration & Revisit</span>
+                </a>
+                <a href="appointments.html" class="sidebar-link" data-tooltip="Appointments & Calendar">
+                    <span class="nav-icon">📅</span>
+                    <span>Appointments & Calendar</span>
+                </a>
+                <a href="patients.html" class="sidebar-link" data-tooltip="Patient Directory">
+                    <span class="nav-icon">👥</span>
+                    <span>Patient Directory</span>
+                </a>
+                <a href="search.html" class="sidebar-link" data-tooltip="Search Records & Invoices">
+                    <span class="nav-icon">🔍</span>
+                    <span>Search Records & Invoices</span>
+                </a>
+                <a href="accounts.html" class="sidebar-link" data-tooltip="Accounts & Revenue">
+                    <span class="nav-icon">📊</span>
+                    <span>Accounts & Revenue</span>
+                </a>
+                <a href="pharmacy.html" class="sidebar-link" data-tooltip="Pharmacy & Stock" style="display: none !important;">
+                    <span class="nav-icon">💊</span>
+                    <span>Pharmacy & Stock</span>
+                </a>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="sidebar-doctor-card">
+                    <div class="doctor-avatar-circle">👨‍⚕️</div>
+                    <div class="doctor-meta-info">
+                        <div class="doc-name">Dr. Jeswin (Owner &amp; Admin)</div>
+                        <div class="doc-phone"><a href="tel:9072467117" style="color: inherit; text-decoration: none;">📞 +91 9072467117</a> / <a href="tel:6238497517" style="color: inherit; text-decoration: none;">+91 6238497517</a></div>
+                        <div class="doc-email">manjalymdc@gmail.com</div>
+                    </div>
+                <div class="sidebar-brand-credit">
+                    <div class="credit-clinic-name">Manjaly Multi Speciality Dental Care</div>
+                    <a href="https://sanju-antony.vercel.app/" target="_blank" rel="noopener noreferrer" class="credit-developer" title="Developed by Sanju Antony - Click to view portfolio">Developed with ❤️ by <strong>Sanju Antony</strong></a>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Mobile Top Navigation Bar -->
+        <header class="mobile-top-bar">
+            <button type="button" class="sidebar-toggle-btn" id="sidebarToggleBtn" aria-label="Toggle Navigation">
+                <span class="hamburger-line"></span>
+                <span class="hamburger-line"></span>
+                <span class="hamburger-line"></span>
+            </button>
+            <div class="mobile-brand-title">
+                <img src="assets/img/logo.png" alt="Manjaly Dental Care" class="mobile-logo-img">
+                <span>Manjaly Dental Care</span>
+            </div>
+            <a href="search.html" class="mobile-action-link" title="Search Patients">
+                <span>🔍</span> Search
+            </a>
+        </header>
+
+        <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+        <!-- Main Content Area -->
+        <div class="app-main-content">
+            <div class="container fade-in">
+
+        <header class="header">
+            <div class="clinic-brand-hero">
+                <img src="assets/img/logo.png" alt="Manjaly Multi Speciality Dental Care" class="clinic-main-logo">
+                <div class="clinic-brand-headings">
+                    <span class="clinic-pill-badge">Manjaly Multi Speciality Dental Care</span>
+                    <h1>Patient Registration and Revisit</h1>
+                    <p>Register patient details, record revisit consultations & billing</p>
+                </div>
+            </div>
+        </header>
+
+        <main class="form-wrapper glass-panel">
+            <!-- Celebratory In-Page Success Banner -->
+            <div id="formSuccessBanner" class="form-success-banner">
+                <div class="success-banner-card">
+                    <div class="success-banner-header">
+                        <div class="success-check-circle">✓</div>
+                        <div>
+                            <h3 id="successBannerTitle">Patient Registered Successfully!</h3>
+                            <p id="successBannerSubtitle">Patient record, clinical consultation, and invoice safely recorded in Google Sheet & Google Drive.</p>
+                        </div>
+                    </div>
+                    <div class="success-details-chips" id="successDetailsChips">
+                        <!-- Populated by script.js -->
+                    </div>
+                    <div class="success-actions-row">
+                        <button type="button" class="success-btn primary" id="bannerViewInvoiceBtn">
+                            <span>🧾</span> View & Print Invoice
+                        </button>
+                        <a href="appointments.html" class="success-btn secondary">
+                            <span>📅</span> Book Appointment
+                        </a>
+                        <button type="button" class="success-btn secondary" id="bannerNewPatientBtn">
+                            <span>➕</span> Register Next Patient
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <form id="patientForm" class="patient-form">
+
+                <!-- Mode Toggle: New Patient vs Revisit (Mirrors Flutter App) -->
+                <div class="reg-mode-toggle" id="regModeToggle">
+                    <button type="button" class="reg-mode-btn active" data-mode="new" id="modeNewPatientBtn">
+                        <span>➕</span> New Patient
+                    </button>
+                    <button type="button" class="reg-mode-btn" data-mode="revisit" id="modeRevisitBtn">
+                        <span>🔄</span> Revisit Consultation
+                    </button>
+                </div>
+
+                <!-- Returning Patient Picker Bar (Shown in Revisit Mode) -->
+                <div class="revisit-picker-bar" id="revisitPickerBar" style="display: none;">
+                    <div style="font-size: 0.88rem; color: #0f766e; font-weight: 600;">
+                        <span>🔍</span> Quickly pick an existing patient to auto-fill Name, Phone & OP Number
+                    </div>
+                    <button type="button" class="btn-open-revisit-picker" id="openRevisitPickerBtn">
+                        <span>👥</span> Search &amp; Select Returning Patient
+                    </button>
+                </div>
+                
+                <!-- Section 1: Personal Information -->
+                <div class="form-section">
+                    <h2><span class="icon">👤</span> Personal Information</h2>
+                    
+                    <!-- Already Registered Patient Alert Banner -->
+                    <div id="alreadyRegisteredAlert" class="already-registered-alert" style="display: none;">
+                        <div class="alert-icon">⚠️</div>
+                        <div class="alert-body">
+                            <div class="alert-title">Already Registered Patient Detected</div>
+                            <div class="alert-desc">
+                                Patient is already registered. Suggested OP Number: <strong id="suggestedOpBadge" class="op-suggested-tag"></strong> (Auto-filled)
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="input-grid">
+                        <div class="input-group">
+                            <input type="text" id="fullName" name="fullName" required placeholder=" ">
+                            <label for="fullName">Full Name</label>
+                        </div>
+                        <div class="input-group">
+                            <input type="tel" id="phone" name="phone" required placeholder=" ">
+                            <label for="phone">Phone Number</label>
+                        </div>
+                        <div class="input-group">
+                            <input type="text" id="address" name="address" placeholder=" ">
+                            <label for="address">Address of Patient</label>
+                        </div>
+                        <div class="input-group">
+                            <input type="number" id="age" name="age" min="1" max="125" required placeholder=" ">
+                            <label for="age">Age (Years)</label>
+                        </div>
+                        <div class="input-group">
+                            <input type="text" id="opNumber" name="opNumber" placeholder=" " autocomplete="off">
+                            <label for="opNumber">OP Number</label>
+                        </div>
+                        <div class="input-group">
+                            <input type="date" id="registrationDate" name="registrationDate" required>
+                            <label for="registrationDate" class="active-label">Date</label>
+                        </div>
+                        <div class="input-group">
+                            <select id="gender" name="gender" required>
+                                <option value="" disabled selected>Select Gender</option>
+                                <option value="Male">Male</option>
+                                <option value="Female">Female</option>
+                                <option value="Other">Other</option>
+                            </select>
+                            <label for="gender" class="active-label">Gender</label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section 2: Clinical & Visit History -->
+                <div class="form-section">
+                    <h2><span class="icon">📋</span> Disease & Visit History</h2>
+                    
+                    <div class="input-grid">
+                        <div class="input-group full-width">
+                            <select id="medicalHistorySelect" name="medicalHistorySelect">
+                                <option value="" selected>No Significant Medical History</option>
+                                <option value="Diabetes">Diabetes Mellitus</option>
+                                <option value="Hypertension">Hypertension (High BP)</option>
+                                <option value="Diabetes & Hypertension">Diabetes & Hypertension</option>
+                                <option value="Cardiac Condition">Cardiac / Heart Condition</option>
+                                <option value="Asthma / Respiratory">Asthma / Respiratory</option>
+                                <option value="Bleeding Disorder">Bleeding / Clotting Disorder</option>
+                                <option value="Thyroid Disorder">Thyroid Disorder</option>
+                                <option value="Epilepsy / Seizures">Epilepsy / Seizures</option>
+                                <option value="Kidney / Liver Disease">Kidney / Liver Disease</option>
+                                <option value="Other">Other Condition (Specify below)</option>
+                            </select>
+                            <label for="medicalHistorySelect" class="active-label">Medical History Option</label>
+                        </div>
+                        <div class="input-group full-width" id="medicalHistoryInputGroup">
+                            <input type="text" id="medicalHistory" name="medicalHistory" placeholder=" ">
+                            <label for="medicalHistory">Medical History / Clinical Notes</label>
+                        </div>
+                        <div class="input-group full-width">
+                            <input type="text" id="drugAllergies" name="drugAllergies" placeholder=" ">
+                            <label for="drugAllergies">Drug Allergies (e.g. Penicillin, Sulfa, NSAIDs, Local Anesthesia)</label>
+                        </div>
+                        <div class="input-group full-width" id="chiefComplaintGroup">
+                            <input type="text" id="chiefComplaint" name="chiefComplaint" placeholder=" ">
+                            <label for="chiefComplaint">Chief Complaint</label>
+                        </div>
+                        <div class="input-group full-width" id="treatmentSelectGroup">
+                            <!-- Quick Treatment Chips (like the app) -->
+                            <div class="quick-treatments-bar" id="regQuickTreatments">
+                                <button type="button" class="treatment-chip" data-treatment="CONSULTATION">CONSULTATION</button>
+                                <button type="button" class="treatment-chip" data-treatment="SCALING">SCALING</button>
+                                <button type="button" class="treatment-chip" data-treatment="RCT">RCT</button>
+                                <button type="button" class="treatment-chip" data-treatment="COMPOSITE">COMPOSITE</button>
+                                <button type="button" class="treatment-chip" data-treatment="CROWN PFM">CROWN PFM</button>
+                                <button type="button" class="treatment-chip" data-treatment="POST & CORE">POST & CORE</button>
+                                <button type="button" class="treatment-chip" data-treatment="NORMAL EXTRACTION">NORMAL EXTRACTION</button>
+                                <button type="button" class="treatment-chip" data-treatment="CLEAR ALIGNERS">CLEAR ALIGNERS</button>
+                                <button type="button" class="treatment-chip" data-treatment="SELECT ANY OPTION / OTHER">OTHER / ANY OPTION</button>
+                            </div>
+                            <div class="treatment-suggest-wrap">
+                                <input type="text" id="treatmentInput" name="treatment" placeholder=" " autocomplete="off" list="treatmentsDatalist">
+                                <label for="treatmentInput" class="active-label">Treatment (Select any option or type to search all 62 treatments)</label>
+                                <div id="regTreatmentDropdown" class="treatment-suggest-dropdown" style="display: none;"></div>
+                            </div>
+                            <!-- Hidden inputs for backward compatibility -->
+                            <input type="hidden" id="treatmentSelect" name="treatmentSelect" value="">
+                            <input type="hidden" id="customTreatment" name="customTreatment" value="">
+                        </div>
+                        <datalist id="treatmentsDatalist">
+                            <option value="SELECT ANY OPTION / OTHER">
+                            <option value="GENERAL CONSULTATION / CHECKUP">
+                            <option value="OTHER / ANY TREATMENT">
+                            <option value="POST & CORE">
+                            <option value="CROWN METAL">
+                            <option value="CROWN PFM">
+                            <option value="CROWN PFZ">
+                            <option value="EMAX CROWN, VENEER, INLAY">
+                            <option value="CROWN REMOVAL">
+                            <option value="ACRYLIC PARTIAL DENTURE">
+                            <option value="FLEXIBLE PARTIAL DENTURE">
+                            <option value="COMPLETE DENTURE">
+                            <option value="FLEXIBLE">
+                            <option value="BPS">
+                            <option value="SS CROWNS">
+                            <option value="SCALING">
+                            <option value="GINGIVECTOMY">
+                            <option value="SUBGINGIVAL SCALING/ CURETTAGE">
+                            <option value="GRAFT">
+                            <option value="DEPIGMENTATION">
+                            <option value="PERIODONTAL FLAP">
+                            <option value="SPLINTING">
+                            <option value="LASER">
+                            <option value="PULPOTOMY/ PULPECTOMY">
+                            <option value="PIT & FISSURE SEALANTS">
+                            <option value="FLUORIDE APPPLICATIONS">
+                            <option value="SPACE MAINTAINERS">
+                            <option value="PREFORMED ZIRCONIA">
+                            <option value="BLEACHING">
+                            <option value="DENTAL IMPLANTS">
+                            <option value="REGISTRATION">
+                            <option value="CONSULTATION">
+                            <option value="SPECIALIST CONSULTATION">
+                            <option value="DENTAL RADIOGRAPHS">
+                            <option value="GLASS IONOMER">
+                            <option value="AMALGAM">
+                            <option value="COMPOSITE">
+                            <option value="RCT">
+                            <option value="RE RCT">
+                            <option value="MICROSCOPE RCT">
+                            <option value="APICECTOMY">
+                            <option value="MTA">
+                            <option value="DECIDUOUS TOOTH EXTRACTION">
+                            <option value="NORMAL EXTRACTION">
+                            <option value="DIFFICULT EXTRACTION">
+                            <option value="3RD MOLAR">
+                            <option value="CANINE IMPACTION">
+                            <option value="INCISION AND DRAINAGE">
+                            <option value="VESTIBULOPLASTY">
+                            <option value="ALVEOLOPLASTY">
+                            <option value="OPERCULECTOMY">
+                            <option value="FIXED ORTHODONTICS PREADJUSTED">
+                            <option value="FIXED ORTHODONTICS PREADJUSTED- TOOTH COLORED">
+                            <option value="FIXED- SELF LIGATING">
+                            <option value="HAWLEYS APPLIANCE- ACTIVE">
+                            <option value="RETENTION APPLIANCE- PASSIVE">
+                            <option value="FIXED LINGUAL RETAINERS">
+                            <option value="VACCUFORM RETAINERS-">
+                            <option value="ORAL SCREEN">
+                            <option value="MYO FUNCTIONAL FIXED">
+                            <option value="MYOFUNCTIONAL REMOVABLE">
+                            <option value="CLEAR ALIGNERS">
+                        </datalist>
+                        <div class="input-group">
+                            <input type="date" id="lastVisitDate" name="lastVisitDate" placeholder=" ">
+                            <label for="lastVisitDate" class="active-label">Date of Last Clinic Visit</label>
+                        </div>
+                        <div class="input-group">
+                            <select id="doctorSelect">
+                                <option value="" disabled selected>Select Attending Doctor</option>
+                                <optgroup label="Doctors">
+                                    <option value="Dr. Jeswin Jose BDS">Dr. Jeswin Jose BDS (Doctor)</option>
+                                    <option value="Dr. Olevia Emmatty Joseph BDS">Dr. Olevia Emmatty Joseph BDS (Doctor)</option>
+                                    <option value="Dr. Antony Davis BDS">Dr. Antony Davis BDS (Doctor)</option>
+                                </optgroup>
+                                <optgroup label="Consultant Specialists">
+                                    <option value="Dr. Megha Manjunath MDS (Dept.of Orthodontics)">Dr. Megha Manjunath MDS - Dept.of Orthodontics (പല്ല് നിരയാക്കുന്ന വിഭാഗം)</option>
+                                    <option value="Dr. Akshay.M MDS (Dept.of Oral Surgery)">Dr. Akshay.M MDS - Dept.of Oral Surgery (മുഖ താടിയെല്ല് ശസ്ത്രക്രിയ വിഭാഗം)</option>
+                                    <option value="Dr. Jimmy George MDS (Dept.of Endodontics)">Dr. Jimmy George MDS - Dept.of Endodontics (ദന്തവേരുചികിത്സാ വിഭാഗം)</option>
+                                    <option value="Dr. Reji Gopalan MDS (Dept.of Prosthodontics)">Dr. Reji Gopalan MDS - Dept.of Prosthodontics (കൃത്രിമ ദന്തരൂപകല്പന വിഭാഗം)</option>
+                                    <option value="Dr. Amritha Prabhakar MDS (Dept.of Pedodontics)">Dr. Amritha Prabhakar MDS - Dept.of Pedodontics (കുട്ടികളുടെ ദന്തരോഗ വിഭാഗം)</option>
+                                    <option value="Dr. Anurag Vinod Kumar MDS (Dept.of Pedodontics)">Dr. Anurag Vinod Kumar MDS - Dept.of Pedodontics (കുട്ടികളുടെ ദന്തരോഗ വിഭാഗം)</option>
+                                    <option value="Dr. Sharath MDS (Dept.of Periodontics)">Dr. Sharath MDS - Dept.of Periodontics</option>
+                                </optgroup>
+                                <option value="Other">Other / Type Doctor Name Manually...</option>
+                            </select>
+                            <label for="doctorSelect" class="active-label">Doctor Consulted</label>
+                        </div>
+                        <div class="input-group" id="doctorConsultedGroup" style="display: none;">
+                            <input type="text" id="doctorConsulted" name="doctorConsulted" placeholder=" ">
+                            <label for="doctorConsulted">Type Doctor Name Manually</label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section 3: Billing & Charges -->
+                <div class="form-section">
+                    <h2><span class="icon">💳</span> Billing & Charges (Consultation, Treatment & Custom Charges)</h2>
+                    
+                    <!-- Charge dropdown: only contains treatment names; charge is in another option -->
+                    <div class="charge-select-row" style="margin-bottom: 1.1rem; display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end;">
+                        <div style="flex: 1; min-width: 260px;">
+                            <label for="chargeOptionSelect" style="display: block; font-size: 0.8rem; font-weight: 700; color: #334155; margin-bottom: 5px;">
+                                🦷 Treatment / Procedure (Charge Dropdown):
+                            </label>
+                            <select id="chargeOptionSelect" style="width: 100%; padding: 0.6rem 0.85rem; border-radius: 8px; border: 1.5px solid #cbd5e1; font-size: 0.9rem; background: #fff;">
+                                <option value="" selected>-- Select Treatment Name --</option>
+                                <option value="POST & CORE">POST & CORE</option>
+                                <option value="CROWN METAL">CROWN METAL</option>
+                                <option value="CROWN PFM">CROWN PFM</option>
+                                <option value="CROWN PFZ">CROWN PFZ</option>
+                                <option value="EMAX CROWN, VENEER, INLAY">EMAX CROWN, VENEER, INLAY</option>
+                                <option value="CROWN REMOVAL">CROWN REMOVAL</option>
+                                <option value="ACRYLIC PARTIAL DENTURE">ACRYLIC PARTIAL DENTURE</option>
+                                <option value="FLEXIBLE PARTIAL DENTURE">FLEXIBLE PARTIAL DENTURE</option>
+                                <option value="COMPLETE DENTURE">COMPLETE DENTURE</option>
+                                <option value="FLEXIBLE">FLEXIBLE</option>
+                                <option value="BPS">BPS</option>
+                                <option value="SS CROWNS">SS CROWNS</option>
+                                <option value="SCALING">SCALING</option>
+                                <option value="GINGIVECTOMY">GINGIVECTOMY</option>
+                                <option value="SUBGINGIVAL SCALING/ CURETTAGE">SUBGINGIVAL SCALING/ CURETTAGE</option>
+                                <option value="GRAFT">GRAFT</option>
+                                <option value="DEPIGMENTATION">DEPIGMENTATION</option>
+                                <option value="PERIODONTAL FLAP">PERIODONTAL FLAP</option>
+                                <option value="SPLINTING">SPLINTING</option>
+                                <option value="LASER">LASER</option>
+                                <option value="PULPOTOMY/ PULPECTOMY">PULPOTOMY/ PULPECTOMY</option>
+                                <option value="PIT & FISSURE SEALANTS">PIT & FISSURE SEALANTS</option>
+                                <option value="FLUORIDE APPPLICATIONS">FLUORIDE APPPLICATIONS</option>
+                                <option value="SPACE MAINTAINERS">SPACE MAINTAINERS</option>
+                                <option value="PREFORMED ZIRCONIA">PREFORMED ZIRCONIA</option>
+                                <option value="BLEACHING">BLEACHING</option>
+                                <option value="DENTAL IMPLANTS">DENTAL IMPLANTS</option>
+                                <option value="REGISTRATION">REGISTRATION</option>
+                                <option value="CONSULTATION">CONSULTATION</option>
+                                <option value="SPECIALIST CONSULTATION">SPECIALIST CONSULTATION</option>
+                                <option value="DENTAL RADIOGRAPHS">DENTAL RADIOGRAPHS</option>
+                                <option value="GLASS IONOMER">GLASS IONOMER</option>
+                                <option value="AMALGAM">AMALGAM</option>
+                                <option value="COMPOSITE">COMPOSITE</option>
+                                <option value="RCT">RCT</option>
+                                <option value="RE RCT">RE RCT</option>
+                                <option value="MICROSCOPE RCT">MICROSCOPE RCT</option>
+                                <option value="APICECTOMY">APICECTOMY</option>
+                                <option value="MTA">MTA</option>
+                                <option value="DECIDUOUS TOOTH EXTRACTION">DECIDUOUS TOOTH EXTRACTION</option>
+                                <option value="NORMAL EXTRACTION">NORMAL EXTRACTION</option>
+                                <option value="DIFFICULT EXTRACTION">DIFFICULT EXTRACTION</option>
+                                <option value="3RD MOLAR">3RD MOLAR</option>
+                                <option value="CANINE IMPACTION">CANINE IMPACTION</option>
+                                <option value="INCISION AND DRAINAGE">INCISION AND DRAINAGE</option>
+                                <option value="VESTIBULOPLASTY">VESTIBULOPLASTY</option>
+                                <option value="ALVEOLOPLASTY">ALVEOLOPLASTY</option>
+                                <option value="OPERCULECTOMY">OPERCULECTOMY</option>
+                                <option value="FIXED ORTHODONTICS PREADJUSTED">FIXED ORTHODONTICS PREADJUSTED</option>
+                                <option value="FIXED ORTHODONTICS PREADJUSTED- TOOTH COLORED">FIXED ORTHODONTICS PREADJUSTED- TOOTH COLORED</option>
+                                <option value="FIXED- SELF LIGATING">FIXED- SELF LIGATING</option>
+                                <option value="HAWLEYS APPLIANCE- ACTIVE">HAWLEYS APPLIANCE- ACTIVE</option>
+                                <option value="RETENTION APPLIANCE- PASSIVE">RETENTION APPLIANCE- PASSIVE</option>
+                                <option value="FIXED LINGUAL RETAINERS">FIXED LINGUAL RETAINERS</option>
+                                <option value="VACCUFORM RETAINERS-">VACCUFORM RETAINERS-</option>
+                                <option value="ORAL SCREEN">ORAL SCREEN</option>
+                                <option value="MYO FUNCTIONAL FIXED">MYOFUNCTIONAL FIXED</option>
+                                <option value="MYOFUNCTIONAL REMOVABLE">MYOFUNCTIONAL REMOVABLE</option>
+                                <option value="CLEAR ALIGNERS">CLEAR ALIGNERS</option>
+                            </select>
+                        </div>
+                        <button type="button" id="applyChargeOptionBtn" class="preset-chip" style="padding: 0.6rem 1.1rem; background: var(--primary-teal); color: white; border: none; font-weight: 700; border-radius: 8px; cursor: pointer;">
+                            + Select Treatment
+                        </button>
+                    </div>
+
+                    <div class="charge-presets-row" style="margin-bottom: 1.2rem;">
+                        <span style="font-size: 0.8rem; font-weight: 700; color: #475569; display: flex; align-items: center;">Consult:</span>
+                        <button type="button" class="preset-chip" data-type="consultation" data-amt="0">Free (₹0)</button>
+                        <button type="button" class="preset-chip" data-type="consultation" data-amt="200">₹200</button>
+                        <button type="button" class="preset-chip" data-type="consultation" data-amt="350">₹350 (Std)</button>
+                        <button type="button" class="preset-chip" data-type="consultation" data-amt="500">₹500 (Spl)</button>
+                        <span style="font-size: 0.8rem; font-weight: 700; color: #475569; display: flex; align-items: center; margin-left: 4px;">X-Ray:</span>
+                        <button type="button" class="preset-chip" data-type="xray" data-amt="200">RVG ₹200</button>
+                        <button type="button" class="preset-chip" data-type="xray" data-amt="300">BW ₹300</button>
+                        <button type="button" class="preset-chip" data-type="xray" data-amt="500">OPG ₹500</button>
+                        <span style="font-size: 0.8rem; font-weight: 700; color: #475569; display: flex; align-items: center; margin-left: 4px;">Pharm:</span>
+                        <button type="button" class="preset-chip" data-type="pharmacy" data-amt="200">₹200</button>
+                        <button type="button" class="preset-chip" data-type="pharmacy" data-amt="500">₹500</button>
+                        <button type="button" class="preset-chip" data-action="clear" style="color: #ef4444; border-color: #fca5a5;">Reset Charges</button>
+                    </div>
+
+                    <div class="input-grid">
+                        <div class="input-group">
+                            <input type="number" id="consultationCharge" name="consultationCharge" min="0" step="any" placeholder=" ">
+                            <label for="consultationCharge">Consultation Charge (₹)</label>
+                        </div>
+                        <div class="input-group">
+                            <input type="number" id="treatmentCharge" name="treatmentCharge" min="0" step="any" placeholder=" ">
+                            <label for="treatmentCharge" id="treatmentChargeLabel">Treatment / Procedure Charge (₹)</label>
+                        </div>
+                        <div class="input-group">
+                            <input type="number" id="treatmentNos" name="treatmentNos" min="1" step="1" value="1" placeholder=" ">
+                            <label for="treatmentNos" class="active-label">Treatment Nos (Qty)</label>
+                        </div>
+                        <div class="input-group">
+                            <input type="number" id="xrayCharge" name="xrayCharge" min="0" step="any" placeholder=" ">
+                            <label for="xrayCharge">X-Ray Charge (₹)</label>
+                        </div>
+                        <div class="input-group">
+                            <input type="number" id="pharmacyCharge" name="pharmacyCharge" min="0" step="any" placeholder=" ">
+                            <label for="pharmacyCharge">Pharmacy / Medicines Charge (₹)</label>
+                        </div>
+                        <div class="input-group">
+                            <select id="paymentMode" name="paymentMode">
+                                <option value="Cash" selected>Cash</option>
+                                <option value="UPI / Online">UPI / Online</option>
+                                <option value="Card">Card</option>
+                                <option value="Pending">Payment Pending</option>
+                            </select>
+                            <label for="paymentMode" class="active-label">Payment Mode</label>
+                        </div>
+                    </div>
+
+                    <!-- Custom / Additional Manual Charges Block -->
+                    <div class="custom-charges-block" style="margin-top: 1.2rem; background: #f8fafc; border: 1.5px dashed #cbd5e1; border-radius: 12px; padding: 14px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
+                            <span style="font-size: 0.85rem; font-weight: 700; color: #1e293b; display: flex; align-items: center; gap: 6px;">
+                                <span>➕</span> Custom / Additional Charges (Add Manually like Treatment):
+                            </span>
+                            <button type="button" id="addCustomChargeBtn" class="preset-chip" style="background: #0d9488; color: #fff; font-size: 0.8rem; font-weight: 700; padding: 6px 14px; border: none; border-radius: 8px;">
+                                + Add Custom Charge Item
+                            </button>
+                        </div>
+                        <div id="customChargesList" class="custom-charges-list">
+                            <!-- Dynamic custom charge rows will be appended here -->
+                        </div>
+                        <datalist id="customChargePresetsList">
+                            <option value="Scaling & Polishing">
+                            <option value="Root Canal Treatment (RCT)">
+                            <option value="Tooth Extraction">
+                            <option value="Composite Restoration / Filling">
+                            <option value="Crown PFM / Ceramic">
+                            <option value="Flexible Denture">
+                            <option value="Dental Radiograph / RVG">
+                            <option value="Specialist Procedure Fee">
+                            <option value="Lab & Fabricating Charges">
+                            <option value="Suture Removal & Dressing">
+                            <option value="Local Anesthesia Kit">
+                        </datalist>
+                    </div>
+
+                    <div class="input-grid" style="margin-top: 1.2rem;">
+                        <div class="input-group full-width">
+                            <div class="total-summary-banner">
+                                <span class="total-label">Total Amount Due</span>
+                                <span class="total-amount-val" id="displayTotal">0.00</span>
+                            </div>
+                            <input type="hidden" id="totalAmount" name="totalAmount" value="0">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-actions">
+                    <button type="submit" class="submit-btn" id="submitBtn">
+                        <span class="btn-text">Submit Registration / Revisit</span>
+                        <div class="loader" id="btnLoader" style="display: none;"></div>
+                    </button>
+                </div>
+                
+                <div id="formMessage" class="form-message"></div>
+            </form>
+        </main>
+        </div><!-- /.container -->
+        </div><!-- /.app-main-content -->
+    </div><!-- /.app-layout -->
+
+    <!-- Invoice Modal -->
+    <div id="invoiceModalOverlay" class="invoice-modal-overlay">
+        <div class="invoice-modal">
+            <div class="modal-header-bar">
+                <h3><span>🧾</span> Patient Invoice Receipt</h3>
+                <button type="button" class="btn-close-modal" id="closeInvoiceModalBtn">&times;</button>
+            </div>
+            
+            <div class="invoice-paper" id="invoicePaper">
+                <div class="ref-inv-wrapper">
+                    <!-- Clinic Header -->
+                    <div class="ref-inv-header">
+                        <div class="ref-inv-header-left">
+                            <div class="ref-inv-clinic-title">MANJALY MULTI SPECIALITY DENTAL CARE</div>
+                            <div class="ref-inv-clinic-addr">Near MJ Supermarket ,Valakkavu Mulayam p.o,Thrissur,Kerala-680751</div>
+                            <div class="ref-inv-clinic-phone">Mobile: 6238497517,9072467117</div>
+                        </div>
+                        <div class="ref-inv-header-right">
+                            <img src="assets/img/logo.png" onerror="this.onerror=null; if(typeof window!=='undefined'&&window.INVOICE_LOGO_BASE64){this.src=window.INVOICE_LOGO_BASE64;}else{this.src='assets/logo.png';}" alt="Manjaly Dental Care Logo" class="ref-inv-logo" id="invModalLogo">
+                        </div>
+                    </div>
+
+                    <div class="ref-inv-divider"></div>
+
+                    <!-- Metadata Header -->
+                    <div class="ref-inv-meta-row">
+                        <div class="ref-inv-meta-left">
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Bill No</span><span class="ref-sep">:</span><span class="ref-val" id="invModalNumber">-</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Name</span><span class="ref-sep">:</span><span class="ref-val" id="invModalPatientName">-</span></div>
+                            <div class="ref-inv-meta-line" id="invModalPhoneRow"><span class="ref-lbl">Phone</span><span class="ref-sep">:</span><span class="ref-val" id="invModalPhone">-</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Address</span><span class="ref-sep">:</span><span class="ref-val" id="invModalAddress">-</span></div>
+                        </div>
+                        <div class="ref-inv-meta-right">
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Date</span><span class="ref-sep">:</span><span class="ref-val" id="invModalDate">-</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">OP No</span><span class="ref-sep">:</span><span class="ref-val" id="invModalOpNumber">-</span></div>
+                            <div class="ref-inv-meta-line" id="invModalDoctorRow"><span class="ref-lbl">Doctor</span><span class="ref-sep">:</span><span class="ref-val" id="invModalDoctor">-</span></div>
+                        </div>
+                    </div>
+
+                    <!-- Itemized Table (# | Treatment | Nos | Rate | Amount) -->
+                    <table class="ref-inv-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 8%; text-align: center;">#</th>
+                                <th style="width: 48%; text-align: left;">Treatment</th>
+                                <th style="width: 12%; text-align: center;">Nos</th>
+                                <th style="width: 16%; text-align: right;">Rate</th>
+                                <th style="width: 16%; text-align: right;">Amount</th>
+                            </tr>
+                        </thead>
+                        <tbody id="invModalTableBody">
+                            <tr>
+                                <td style="text-align: center;">1</td>
+                                <td>Doctor Consultation Charge</td>
+                                <td style="text-align: center;">1</td>
+                                <td style="text-align: right;" id="invModalConsultation">0.00</td>
+                                <td style="text-align: right;">0.00</td>
+                            </tr>
+                        </tbody>
+                        <tfoot>
+                            <tr class="ref-inv-net-row">
+                                <td colspan="4" class="ref-inv-net-label">Net Amount Rs:</td>
+                                <td class="ref-inv-net-val" id="invModalTotal">0.00</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+
+                    <!-- Footer: Hospital Seal, Company text, Signature & Seal -->
+                    <div class="ref-inv-footer">
+                        <div class="ref-inv-footer-seal">
+                            <img src="assets/img/Hospital Seal.jpg" onerror="this.onerror=null; if(typeof window!=='undefined'&&window.INVOICE_HOSPITAL_SEAL_BASE64){this.src=window.INVOICE_HOSPITAL_SEAL_BASE64;}else{this.src='assets/Hospital Seal.jpg';}" alt="Authorized Hospital Seal" class="ref-inv-hosp-seal" id="invModalSeal">
+                        </div>
+                        <div class="ref-inv-footer-company">
+                            FOR MANJALY MULTI SPECIALITY DENTAL CARE
+                        </div>
+                        <div class="ref-inv-footer-sign">
+                            <div class="ref-inv-sign-wrap">
+                                <img src="assets/img/sign.jpg" onerror="this.onerror=null; if(typeof window!=='undefined'&&window.INVOICE_SIGN_BASE64){this.src=window.INVOICE_SIGN_BASE64;}else{this.src='assets/sign.jpg';}" alt="Doctor Signature" class="ref-inv-sign-img" id="invModalSign">
+                                <img src="assets/img/drseal.jpg" onerror="this.onerror=null; if(typeof window!=='undefined'&&window.INVOICE_DR_SEAL_BASE64){this.src=window.INVOICE_DR_SEAL_BASE64;}else{this.src='assets/drseal.jpg';}" alt="Doctor Seal" class="ref-inv-drseal-img" id="invModalDrSeal">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="inv-drive-notice" id="invDriveNotice" style="display: none; margin-top: 1rem;">
+                    <span>📁</span> 
+                    <span>Stored in Google Drive: <a href="#" target="_blank" id="invDriveLink">Open File in Google Drive</a></span>
+                </div>
+            </div>
+
+            <div class="modal-footer-actions">
+                <button type="button" class="btn-bw-toggle" id="toggleBwModeBtn" title="Toggle Black & White print preview">
+                    <span>🌓</span> B&W Mode
+                </button>
+                <button type="button" class="btn-whatsapp-inv" id="shareWhatsappBtn">
+                    <span>💬</span> Share to WhatsApp
+                </button>
+                <button type="button" class="btn-print-inv" id="printInvoiceBtn">
+                    <span>🖨️</span> Print Invoice (B&W Compatible)
+                </button>
+                <button type="button" class="btn-download-inv" id="downloadInvoiceBtn">
+                    <span>📥</span> Download Invoice
+                </button>
+                <button type="button" class="btn-close-inv" id="doneInvoiceBtn">
+                    Done
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Returning Patient Picker Modal (Revisit Mode) -->
+    <div id="revisitPickerModalOverlay" class="invoice-modal-overlay">
+        <div class="invoice-modal" style="max-width: 560px;">
+            <div class="modal-header-bar">
+                <h3><span>👥</span> Select Returning Patient</h3>
+                <button type="button" class="btn-close-modal" id="closeRevisitPickerBtn">&times;</button>
+            </div>
+            <div style="padding: 1.25rem 1.5rem;">
+                <input type="text" id="revisitPickerSearchInput" placeholder="Search by Name, Phone, or OP Number..." autocomplete="off"
+                    style="width: 100%; padding: 0.7rem 1rem; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 0.95rem; margin-bottom: 1rem; box-sizing: border-box;">
+                <div id="revisitPickerList" style="display: flex; flex-direction: column; gap: 0.6rem; max-height: 52vh; overflow-y: auto;">
+                    <div style="text-align: center; padding: 1.5rem; color: #64748b;">Loading patients...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script src="assets/img/invoice-assets.js"></script>
+    <script src="clinic-core.js"></script>
+    <script src="sidebar.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
