@@ -93,7 +93,7 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
     VisitRecord? matchedVisit;
     for (final v in p.visits) {
       final cId = InvoiceReceiptDialog.cleanBillNo(v.invoiceId).toLowerCase();
-      if (cId.isNotEmpty && (cId == cleanInvId || cleanInvId.contains(cId) || cId.contains(cleanInvId))) {
+      if (cId.isNotEmpty && cleanInvId.isNotEmpty && cId == cleanInvId) {
         matchedVisit = v;
         break;
       }
@@ -203,7 +203,8 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
       final invName = inv.patientName.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
       final nameMatch = pName.isNotEmpty && invName == pName;
       final opMatch = pOp.isNotEmpty && inv.opNumber.trim().toLowerCase() == pOp;
-      return idMatch || phoneMatch || nameMatch || opMatch;
+      final missingPhone = p.phone.trim().isEmpty || inv.phone.trim().isEmpty;
+      return idMatch || opMatch || (phoneMatch && nameMatch) || (missingPhone && nameMatch);
     }).map((inv) => _enrichInvoiceWithPatient(inv, p)).toList();
 
     // Ensure every visit (registration and revisit) with billing is always represented in the invoice list
@@ -212,7 +213,7 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
       final alreadyInList = list.any((inv) {
         final cInv = InvoiceReceiptDialog.cleanBillNo(inv.id).toLowerCase();
         if (cleanVId.isNotEmpty && cleanVId != 'inv-sheet' && cInv.isNotEmpty) {
-          return cInv == cleanVId || cInv.contains(cleanVId) || cleanVId.contains(cInv);
+          return cInv == cleanVId;
         }
         final dateSame = v.date.isNotEmpty && (inv.date == v.date || inv.date.contains(v.date) || v.date.contains(inv.date));
         final amtSame = (inv.totalAmount - v.amount).abs() < 1.0;
@@ -234,8 +235,7 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
     if (cleanVId.isNotEmpty && cleanVId != 'inv-sheet') {
       final found = widget.storage.invoices.where((i) {
         final cleanIId = InvoiceReceiptDialog.cleanBillNo(i.id).toLowerCase();
-        return cleanIId == cleanVId || i.id == v.invoiceId || i.id.toLowerCase() == v.invoiceId.toLowerCase() ||
-            cleanIId.contains(cleanVId) || cleanVId.contains(cleanIId);
+        return (cleanIId.isNotEmpty && cleanIId == cleanVId) || i.id == v.invoiceId || i.id.toLowerCase() == v.invoiceId.toLowerCase();
       });
       if (found.isNotEmpty) return _enrichInvoiceWithPatient(found.first, p);
     }

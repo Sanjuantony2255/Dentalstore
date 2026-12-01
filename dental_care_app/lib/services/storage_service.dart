@@ -145,22 +145,59 @@ class StorageService extends ChangeNotifier {
       _appointments.removeWhere((a) => isDummyAppointment(a.id, a.patientName, a.phone));
       _invoices.removeWhere((i) => isDummyInvoice(i.id, i.patientName));
 
-      // Sync Patients from Google Sheet - accept all sheet patients while preserving local additions
-      final localCreatedPat = _patients.where((p) => !cloudPatients.any((cp) {
-        final cpDigits = cp.phone.replaceAll(RegExp(r'\D'), '');
-        final pDigits = p.phone.replaceAll(RegExp(r'\D'), '');
-        final cpName = cp.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-        final pName = p.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-        final samePhone = cpDigits.isNotEmpty && pDigits.isNotEmpty && (cpDigits == pDigits || (cpDigits.length >= 10 && pDigits.length >= 10 && cpDigits.endsWith(pDigits.substring(pDigits.length - 10))));
-        final sameName = cpName.isNotEmpty && pName.isNotEmpty && cpName == pName;
-        final sameOp = cp.opNumber.isNotEmpty && p.opNumber.isNotEmpty && cp.opNumber.toLowerCase() == p.opNumber.toLowerCase();
-        return (p.id == cp.id) || (samePhone && sameName) || sameOp;
-      })).toList();
-      _patients.clear();
-      _patients.addAll(cloudPatients);
-      for (final loc in localCreatedPat) {
-        _patients.insert(0, loc);
+      // Helper function to clean invoice ID for reliable matching
+      String cleanInvId(String s) => s.trim().toLowerCase().replaceAll(RegExp(r'^inv-'), '');
+
+      // Sync Patients from Google Sheet - merge cloud records while preserving local OP/details/visits when cloud lacks them
+      final existingLocal = List<Patient>.from(_patients);
+      final matchedLocalIds = <String>{};
+      final mergedPatients = <Patient>[];
+
+      for (final cp in cloudPatients) {
+        final localMatch = existingLocal.where((p) =>
+          (p.id.isNotEmpty && cp.id.isNotEmpty && p.id == cp.id) ||
+          ApiService.samePatientIdentity(p, name: cp.name, phone: cp.phone, opNumber: cp.opNumber)
+        ).toList();
+
+        if (localMatch.isNotEmpty) {
+          final loc = localMatch.first;
+          matchedLocalIds.add(loc.id);
+          final mergedVisits = List<VisitRecord>.from(cp.visits);
+          for (final lv in loc.visits) {
+            final lClean = cleanInvId(lv.invoiceId);
+            final alreadyPresent = mergedVisits.any((cv) {
+              final cClean = cleanInvId(cv.invoiceId);
+              if (lClean.isNotEmpty && cClean.isNotEmpty) return lClean == cClean;
+              return cv.date == lv.date && cv.doctor == lv.doctor && cv.notes == lv.notes && (cv.amount - lv.amount).abs() < 0.01;
+            });
+            if (!alreadyPresent) mergedVisits.add(lv);
+          }
+          mergedPatients.add(Patient(
+            id: cp.id.isNotEmpty ? cp.id : loc.id,
+            opNumber: cp.opNumber.isNotEmpty ? cp.opNumber : loc.opNumber,
+            name: cp.name.isNotEmpty ? cp.name : loc.name,
+            phone: cp.phone.isNotEmpty ? cp.phone : loc.phone,
+            dob: cp.dob.isNotEmpty ? cp.dob : loc.dob,
+            age: cp.age > 0 ? cp.age : loc.age,
+            address: cp.address.isNotEmpty ? cp.address : loc.address,
+            gender: cp.gender.isNotEmpty ? cp.gender : loc.gender,
+            doctor: cp.doctor.isNotEmpty ? cp.doctor : loc.doctor,
+            registrationDate: cp.registrationDate.isNotEmpty ? cp.registrationDate : loc.registrationDate,
+            visits: mergedVisits,
+          ));
+        } else {
+          mergedPatients.add(cp);
+        }
       }
+
+      for (final loc in existingLocal) {
+        if (!matchedLocalIds.contains(loc.id)) {
+          mergedPatients.insert(0, loc);
+        }
+      }
+
+      _patients.clear();
+      _patients.addAll(mergedPatients);
 
       // Sync Appointments from Google Sheet
       final localCreated = _appointments.where((a) => a.id.startsWith('APT-LOCAL-')).toList();
@@ -171,9 +208,6 @@ class StorageService extends ChangeNotifier {
           _appointments.insert(0, loc);
         }
       }
-
-      // Helper function to clean invoice ID for reliable matching
-      String cleanInvId(String s) => s.trim().toLowerCase().replaceAll(RegExp(r'^inv-'), '');
 
       // Sync Invoices from Google Sheet while preserving and enriching all local invoices
       final mergedInvoices = <Invoice>[];
@@ -246,10 +280,14 @@ class StorageService extends ChangeNotifier {
         final pMatch = _patients.where((p) {
           final pDigits = p.phone.replaceAll(RegExp(r'\D'), '');
           final iDigits = inv.phone.replaceAll(RegExp(r'\D'), '');
-          final phoneSame = pDigits.isNotEmpty && iDigits.isNotEmpty && pDigits == iDigits;
-          final nameSame = p.name.trim().toLowerCase() == inv.patientName.trim().toLowerCase();
-          final opSame = p.opNumber.isNotEmpty && inv.opNumber.isNotEmpty && p.opNumber.toLowerCase() == inv.opNumber.toLowerCase();
-          return (p.opNumber.isNotEmpty && inv.opNumber.isNotEmpty && opSame) || (phoneSame && nameSame) || nameSame;
+          final p10 = pDigits.length >= 10 ? pDigits.substring(pDigits.length - 10) : pDigits;
+          final i10 = iDigits.length >= 10 ? iDigits.substring(iDigits.length - 10) : iDigits;
+          final phoneSame = p10.isNotEmpty && i10.isNotEmpty && p10 == i10;
+          final nameSame = p.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ') ==
+              inv.patientName.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+          final opSame = p.opNumber.isNotEmpty && inv.opNumber.isNotEmpty &&
+              p.opNumber.trim().toLowerCase() == inv.opNumber.trim().toLowerCase();
+          return opSame || (phoneSame && nameSame) || (inv.phone.trim().isEmpty && nameSame);
         });
 
         if (pMatch.isNotEmpty) {
@@ -276,7 +314,7 @@ class StorageService extends ChangeNotifier {
           VisitRecord? matchedVisit;
           for (final v in pat.visits) {
             final vClean = cleanInvId(v.invoiceId);
-            if (vClean.isNotEmpty && (vClean == cleanId || cleanId.contains(vClean) || vClean.contains(cleanId))) {
+            if (vClean.isNotEmpty && vClean == cleanId) {
               matchedVisit = v;
               break;
             }
@@ -427,10 +465,10 @@ class StorageService extends ChangeNotifier {
     });
     if (idx >= 0) {
       final existing = _patients[idx];
-      // Keep the established OP for an existing patient.
+      // Preserve established OP for existing patient; otherwise adopt incoming OP entered at registration.
       final effectiveOp = existing.opNumber.isNotEmpty
           ? existing.opNumber
-          : (patient.opNumber.isNotEmpty ? patient.opNumber : 'OP-${existing.id}');
+          : patient.opNumber;
       final addedBilled = patient.totalBilled > 0 ? patient.totalBilled : patient.visits.fold<double>(0.0, (s, v) => s + v.amount);
       _patients[idx] = Patient(
         id: existing.id.isNotEmpty ? existing.id : patient.id,
@@ -512,10 +550,21 @@ class StorageService extends ChangeNotifier {
       _invoices.insert(0, invoice);
     }
 
-    // Also update or link to existing patient
-    final pIdx = _patients.indexWhere((p) =>
-        (invoice.phone.isNotEmpty && p.phone == invoice.phone) ||
-        (invoice.patientName.isNotEmpty && p.name.toLowerCase() == invoice.patientName.toLowerCase()));
+    // Also update or link to existing patient safely without cross-linking different patients
+    final pIdx = _patients.indexWhere((p) {
+      final opSame = invoice.opNumber.isNotEmpty && p.opNumber.isNotEmpty &&
+          p.opNumber.trim().toLowerCase() == invoice.opNumber.trim().toLowerCase();
+      if (opSame) return true;
+      final inv10 = invoice.phone.replaceAll(RegExp(r'\D'), '');
+      final p10 = p.phone.replaceAll(RegExp(r'\D'), '');
+      final invTail = inv10.length >= 10 ? inv10.substring(inv10.length - 10) : inv10;
+      final pTail = p10.length >= 10 ? p10.substring(p10.length - 10) : p10;
+      final phoneSame = invTail.isNotEmpty && pTail.isNotEmpty && invTail == pTail;
+      final nameSame = invoice.patientName.isNotEmpty &&
+          p.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ') ==
+              invoice.patientName.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+      return (phoneSame && nameSame) || (invoice.phone.trim().isEmpty && nameSame);
+    });
     if (pIdx >= 0) {
       final existingVisitIdx = _patients[pIdx].visits.indexWhere((v) => v.invoiceId == invoice.id);
       if (existingVisitIdx < 0) {

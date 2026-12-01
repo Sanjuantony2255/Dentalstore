@@ -13,7 +13,7 @@ class ApiService {
       'https://script.google.com/macros/s/AKfycbyC1zFwfNFa8w-wLJGdEE9ladkNL2rZk-gIfx68CX76upxyQrI1Lar8Tb6BGEvLX4q0/exec';
 
   static const String patientsSheetCsvUrl =
-      'https://docs.google.com/spreadsheets/d/$spreadsheetId/gviz/tq?tqx=out:csv';
+      'https://docs.google.com/spreadsheets/d/$spreadsheetId/gviz/tq?tqx=out:csv&sheet=Patients';
   static const String appointmentsSheetCsvUrl =
       'https://docs.google.com/spreadsheets/d/$spreadsheetId/gviz/tq?tqx=out:csv&sheet=Appointments';
   static const String invoicesSheetCsvUrl =
@@ -159,16 +159,104 @@ class ApiService {
     return rows;
   }
 
-  /// Dynamically locates the column index from header row based on keywords
+  /// Dynamically locates the column index from header row based on pattern priority
   static int _findCol(List<String> headers, List<String> patterns, int fallback, {List<String> excludes = const []}) {
-    for (int i = 0; i < headers.length; i++) {
-      final h = headers[i].toLowerCase().trim();
-      if (excludes.any((ex) => h.contains(ex.toLowerCase()))) continue;
-      for (final p in patterns) {
-        if (h.contains(p.toLowerCase())) return i;
+    for (final p in patterns) {
+      final lp = p.toLowerCase();
+      for (int i = 0; i < headers.length; i++) {
+        final h = headers[i].toLowerCase().trim();
+        if (excludes.any((ex) => h.contains(ex.toLowerCase()))) continue;
+        if (lp == 'id' ? h == 'id' : h.contains(lp)) return i;
       }
     }
     return fallback;
+  }
+
+  /// Strips non-digit characters from a phone or identifier string.
+  static String _digitsOnly(String val) => val.replaceAll(RegExp(r'\D'), '');
+
+  /// Returns the trailing 10 digits for normalized phone comparisons, or raw digits if shorter.
+  static String _last10Digits(String val) {
+    final d = _digitsOnly(val);
+    return d.length >= 10 ? d.substring(d.length - 10) : d;
+  }
+
+  /// Extracts a numeric age from either an explicit age value or a "25 yrs" DOB field.
+  static int _extractAge(String dobVal, dynamic ageVal) {
+    if (ageVal != null) {
+      final parsed = int.tryParse(ageVal.toString().replaceAll(RegExp(r'\D'), ''));
+      if (parsed != null && parsed > 0 && parsed < 150) return parsed;
+    }
+    final dobMatch = RegExp(r'\b(\d{1,3})\s*(?:yrs?|years?)\b', caseSensitive: false).firstMatch(dobVal);
+    if (dobMatch != null) {
+      final parsed = int.tryParse(dobMatch.group(1)!);
+      if (parsed != null && parsed > 0 && parsed < 150) return parsed;
+    }
+    return 0;
+  }
+
+  /// Checks if a patient record matches a name/phone/OP query without confusing family members sharing a phone.
+  static bool samePatientIdentity(Patient a, {String name = '', String phone = '', String opNumber = ''}) {
+    final qOp = opNumber.trim().toLowerCase();
+    final aOp = a.opNumber.trim().toLowerCase();
+    if (qOp.isNotEmpty && aOp.isNotEmpty && qOp == aOp) return true;
+
+    final qName = name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    final aName = a.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    final qDigits = _digitsOnly(phone);
+    final aDigits = _digitsOnly(a.phone);
+    final q10 = _last10Digits(phone);
+    final a10 = _last10Digits(a.phone);
+
+    final samePhone = (q10.isNotEmpty && a10.isNotEmpty && q10 == a10) ||
+        (qDigits.isNotEmpty && aDigits.isNotEmpty && qDigits == aDigits);
+    final sameName = qName.isNotEmpty && aName.isNotEmpty &&
+        (aName == qName || aName.contains(qName) || qName.contains(aName));
+
+    if (samePhone && sameName) return true;
+    if (samePhone && qName.isEmpty) return true;
+    if (qDigits.isEmpty && sameName) return true;
+    return false;
+  }
+
+  /// Queries the Apps Script endpoint for matching patients in Google Sheets.
+  static Future<List<Patient>> searchPatientsInCloud(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return [];
+    try {
+      final uri = Uri.parse(defaultScriptUrl).replace(queryParameters: {
+        'action': 'searchPatients',
+        'q': trimmed,
+      });
+      final response = await http.get(uri).timeout(const Duration(seconds: 12));
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        final list = decoded is Map ? (decoded['patients'] as List? ?? []) : (decoded is List ? decoded : []);
+        return list.map<Patient>((item) {
+          final map = Map<String, dynamic>.from(item as Map);
+          final name = (map['name'] ?? '').toString().trim();
+          final phone = (map['phone'] ?? '').toString().trim();
+          final op = (map['opNumber'] ?? map['op'] ?? '').toString().trim();
+          final dob = (map['dob'] ?? '').toString().trim();
+          final addr = (map['address'] ?? map['email'] ?? '').toString().trim();
+          return Patient(
+            id: (map['id'] ?? '').toString().trim().isNotEmpty
+                ? (map['id']).toString().trim()
+                : (op.isNotEmpty ? 'PAT-$op' : 'PAT-$phone'),
+            opNumber: op,
+            name: name,
+            phone: phone,
+            dob: dob,
+            age: _extractAge(dob, map['age']),
+            address: addr,
+            gender: (map['gender'] ?? 'Female').toString().trim(),
+            doctor: (map['doctor'] ?? '').toString().trim(),
+            registrationDate: (map['registrationDate'] ?? map['date'] ?? '').toString().trim(),
+          );
+        }).where((p) => p.name.isNotEmpty || p.phone.isNotEmpty).toList();
+      }
+    } catch (_) {}
+    return [];
   }
 
   /// Safely retrieves a cell value from a row avoiding RangeError exceptions
@@ -224,18 +312,21 @@ class ApiService {
             if (name.isEmpty && phone.isEmpty) continue;
             if (isDummyPatient(name, phone, '')) continue;
 
-            final email = item['email']?.toString() ?? '';
-            final dob = item['dob']?.toString() ?? '';
-            final gender = item['gender']?.toString() ?? 'Male';
-            final doctor = item['doctorConsulted']?.toString() ?? 'Dr. Jeswin Jose BDS';
-            final medHistory = item['medicalHistory']?.toString() ?? 'None';
-            final diseaseHistory = item['diseaseHistory']?.toString() ?? '';
-            final latestVisit = item['latestVisit']?.toString() ?? '2026-10-14';
+            final email = item['email']?.toString().trim() ?? '';
+            final rawAddr = item['address']?.toString().trim() ?? '';
+            final resolvedAddr = rawAddr.isNotEmpty ? rawAddr : email;
+            final dob = item['dob']?.toString().trim() ?? '';
+            final parsedAge = _extractAge(dob, item['age']);
+            final gender = item['gender']?.toString().trim() ?? 'Male';
+            final doctor = item['doctorConsulted']?.toString().trim() ?? 'Dr. Jeswin Jose BDS';
+            final medHistory = item['medicalHistory']?.toString().trim() ?? 'None';
+            final diseaseHistory = item['diseaseHistory']?.toString().trim() ?? '';
+            final latestVisit = item['latestVisit']?.toString().trim() ?? '2026-10-14';
             final visitsCount = (item['visitsCount'] as num?)?.toInt() ?? 1;
             final totalBilled = (item['totalBilled'] as num?)?.toDouble() ?? 0.0;
 
             final rawOp = item['opNumber']?.toString().trim() ?? '';
-            final effectiveOp = rawOp.isNotEmpty ? rawOp : 'OP-${(name.hashCode.abs() % 900) + 100}';
+            final effectiveOp = rawOp;
 
             final List<VisitRecord> visits = [];
             if (item['visits'] is List) {
@@ -298,7 +389,7 @@ class ApiService {
                       phone: phone,
                       doctor: vDoc,
                       date: vDate,
-                      address: email,
+                      address: resolvedAddr,
                       opNumber: effectiveOp,
                       consultationCharge: vConsult,
                       xrayCharge: vXray,
@@ -324,6 +415,7 @@ class ApiService {
                         pharmacyCharge: invoices[exIdx].pharmacyCharge > 0 ? invoices[exIdx].pharmacyCharge : visitInv.pharmacyCharge,
                         customCharges: invoices[exIdx].customCharges.isNotEmpty ? invoices[exIdx].customCharges : visitInv.customCharges,
                         opNumber: invoices[exIdx].opNumber.isNotEmpty ? invoices[exIdx].opNumber : visitInv.opNumber,
+                        address: invoices[exIdx].address.isNotEmpty ? invoices[exIdx].address : visitInv.address,
                       );
                     } else {
                       invoices.add(visitInv);
@@ -333,24 +425,58 @@ class ApiService {
               }
             }
 
-            final parsedPatient = Patient(
-              id: phone.isNotEmpty ? 'PAT-$phone' : 'PAT-${name.hashCode.abs()}',
-              opNumber: effectiveOp,
-              name: name,
-              phone: phone,
-              email: email,
-              dob: dob,
-              gender: gender,
-              doctor: doctor,
-              medicalHistory: medHistory,
-              diseaseHistory: diseaseHistory,
-              registrationDate: latestVisit,
-              totalVisits: visitsCount,
-              totalBilled: totalBilled,
-              visits: visits,
+            final existingLiveIdx = livePatients.indexWhere(
+              (p) => samePatientIdentity(p, name: name, phone: phone, opNumber: effectiveOp),
             );
-
-            livePatients.add(parsedPatient);
+            if (existingLiveIdx >= 0) {
+              final ex = livePatients[existingLiveIdx];
+              final isNewer = latestVisit.isNotEmpty && (ex.registrationDate.isEmpty || latestVisit.compareTo(ex.registrationDate) >= 0);
+              final mergedVisits = [...ex.visits];
+              for (final nv in visits) {
+                final dup = mergedVisits.any((ev) =>
+                    ev.invoiceId.isNotEmpty &&
+                    nv.invoiceId.isNotEmpty &&
+                    ev.invoiceId.toLowerCase() == nv.invoiceId.toLowerCase());
+                if (!dup) mergedVisits.add(nv);
+              }
+              livePatients[existingLiveIdx] = Patient(
+                id: ex.id,
+                opNumber: effectiveOp.isNotEmpty && (ex.opNumber.isEmpty || isNewer) ? effectiveOp : ex.opNumber,
+                name: ex.name,
+                phone: ex.phone.isNotEmpty ? ex.phone : phone,
+                email: email.isNotEmpty && (ex.email.isEmpty || isNewer) ? email : ex.email,
+                dob: dob.isNotEmpty && (ex.dob.isEmpty || isNewer) ? dob : ex.dob,
+                age: parsedAge > 0 && (ex.age == 0 || isNewer) ? parsedAge : ex.age,
+                gender: gender.isNotEmpty && (ex.gender.isEmpty || isNewer) ? gender : ex.gender,
+                address: resolvedAddr.isNotEmpty && (ex.address.isEmpty || isNewer) ? resolvedAddr : ex.address,
+                doctor: doctor.isNotEmpty && (ex.doctor.isEmpty || isNewer) ? doctor : ex.doctor,
+                medicalHistory: medHistory.isNotEmpty && medHistory != 'None' ? medHistory : ex.medicalHistory,
+                diseaseHistory: diseaseHistory.isNotEmpty && isNewer ? diseaseHistory : ex.diseaseHistory,
+                registrationDate: isNewer ? latestVisit : ex.registrationDate,
+                totalVisits: mergedVisits.length,
+                totalBilled: ex.totalBilled + totalBilled,
+                visits: mergedVisits,
+              );
+            } else {
+              livePatients.add(Patient(
+                id: phone.isNotEmpty ? 'PAT-$phone' : 'PAT-${name.toLowerCase().replaceAll(' ', '_')}',
+                opNumber: effectiveOp,
+                name: name,
+                phone: phone,
+                email: email,
+                dob: dob,
+                age: parsedAge,
+                gender: gender,
+                address: resolvedAddr,
+                doctor: doctor,
+                medicalHistory: medHistory,
+                diseaseHistory: diseaseHistory,
+                registrationDate: latestVisit,
+                totalVisits: visitsCount,
+                totalBilled: totalBilled,
+                visits: visits,
+              ));
+            }
           }
         }
       }
@@ -373,10 +499,14 @@ class ApiService {
                 h.toLowerCase().contains('phone') ||
                 h.toLowerCase().contains('op'));
 
-            final colTime = _findCol(headers, ['timestamp', 'time', 'date'], 0);
-            final colOp = _findCol(headers, ['op number', 'op no', 'opnum', 'op#', 'op', 'patient id'], -1);
-            final colName = _findCol(headers, ['full name', 'patient name', 'name'], 1);
+            final colTime = _findCol(headers, ['timestamp', 'time', 'date'], 0, excludes: ['last visit', 'lastvisit']);
+            int colOp = _findCol(headers, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], -1, excludes: ['option', 'copy']);
+            if (colOp == -1) {
+              colOp = headers.indexWhere((h) => h.toLowerCase().trim() == 'id');
+            }
+            final colName = _findCol(headers, ['full name', 'patient name', 'name'], 1, excludes: ['doctor', 'dentist']);
             final colPhone = _findCol(headers, ['phone', 'mobile', 'contact'], 2);
+            final colAddress = _findCol(headers, ['address', 'place', 'location', 'city'], -1);
             final colEmail = _findCol(headers, ['email', 'mail'], 3);
             final colDob = _findCol(headers, ['dob', 'birth', 'age'], 4);
             final colGender = _findCol(headers, ['gender', 'sex'], 5);
@@ -391,7 +521,7 @@ class ApiService {
             final colPharm = _findCol(headers, ['pharm', 'medicin'], 12);
             final colCustom = _findCol(headers, ['custom charges', 'custom', 'extra'], -1);
             final colTotal = _findCol(headers, ['total', 'amount'], 13);
-            final colInv = _findCol(headers, ['invoice'], 16);
+            final colInv = _findCol(headers, ['invoice'], 16, excludes: ['drive', 'url']);
 
             final List<Patient> csvPatients = [];
             final startIdx = hasHeader ? 1 : 0;
@@ -407,7 +537,10 @@ class ApiService {
               if (isDummyPatient(name, phone, '')) continue;
 
               final email = _safeCell(r, colEmail);
+              final addrRaw = colAddress >= 0 ? _safeCell(r, colAddress) : '';
+              final resolvedAddr = addrRaw.isNotEmpty ? addrRaw : email;
               final dob = _safeCell(r, colDob);
+              final parsedAge = _extractAge(dob, null);
               final gender = _safeCell(r, colGender).isNotEmpty ? _safeCell(r, colGender) : 'Male';
               final rawDoc = _safeCell(r, colDoctor);
               final doctor = rawDoc.isNotEmpty ? rawDoc : 'Dr. Jeswin Jose BDS';
@@ -463,48 +596,47 @@ class ApiService {
                 customCharges: customs,
               );
 
-              final effectiveOp = rawOp.isNotEmpty ? rawOp : 'OP-${(name.hashCode.abs() % 900) + 100}';
+              final effectiveOp = rawOp;
 
-              final existingIdx = csvPatients.indexWhere((p) {
-                final pDigits = p.phone.replaceAll(RegExp(r'\D'), '');
-                final curDigits = phone.replaceAll(RegExp(r'\D'), '');
-                final phoneMatch = pDigits.isNotEmpty && curDigits.isNotEmpty &&
-                    (pDigits == curDigits || (pDigits.length >= 10 && curDigits.length >= 10 && pDigits.endsWith(curDigits.substring(curDigits.length - 10))));
-                final nameMatch = p.name.trim().toLowerCase() == name.trim().toLowerCase();
-                final opMatch = rawOp.isNotEmpty && p.opNumber.isNotEmpty && p.opNumber.toLowerCase() == rawOp.toLowerCase();
-                return (phoneMatch && nameMatch) || opMatch;
-              });
+              final existingIdx = csvPatients.indexWhere(
+                (p) => samePatientIdentity(p, name: name, phone: phone, opNumber: rawOp),
+              );
 
               if (existingIdx >= 0) {
                 final ex = csvPatients[existingIdx];
-                final preservedOp = ex.opNumber.isNotEmpty ? ex.opNumber : effectiveOp;
+                final isNewer = visitDate.isNotEmpty && (ex.registrationDate.isEmpty || visitDate.compareTo(ex.registrationDate) >= 0);
+                final preservedOp = effectiveOp.isNotEmpty && (ex.opNumber.isEmpty || isNewer) ? effectiveOp : ex.opNumber;
                 ex.visits.add(visit);
                 csvPatients[existingIdx] = Patient(
                   id: ex.id,
                   opNumber: preservedOp,
                   name: ex.name,
                   phone: ex.phone,
-                  email: ex.email,
-                  dob: ex.dob,
-                  gender: ex.gender,
-                  doctor: ex.doctor,
-                  medicalHistory: ex.medicalHistory,
-                  drugAllergies: ex.drugAllergies,
-                  diseaseHistory: ex.diseaseHistory,
-                  registrationDate: ex.registrationDate,
+                  email: email.isNotEmpty && (ex.email.isEmpty || isNewer) ? email : ex.email,
+                  dob: dob.isNotEmpty && (ex.dob.isEmpty || isNewer) ? dob : ex.dob,
+                  age: parsedAge > 0 && (ex.age == 0 || isNewer) ? parsedAge : ex.age,
+                  gender: gender.isNotEmpty && (ex.gender.isEmpty || isNewer) ? gender : ex.gender,
+                  address: resolvedAddr.isNotEmpty && (ex.address.isEmpty || isNewer) ? resolvedAddr : ex.address,
+                  doctor: doctor.isNotEmpty && (ex.doctor.isEmpty || isNewer) ? doctor : ex.doctor,
+                  medicalHistory: medHistory != 'None' && medHistory.isNotEmpty ? medHistory : ex.medicalHistory,
+                  drugAllergies: drugAllergies != 'None' && drugAllergies.isNotEmpty ? drugAllergies : ex.drugAllergies,
+                  diseaseHistory: disease.isNotEmpty && isNewer ? disease : ex.diseaseHistory,
+                  registrationDate: isNewer ? visitDate : ex.registrationDate,
                   totalVisits: ex.visits.length,
                   totalBilled: ex.totalBilled + totalAmt,
                   visits: ex.visits,
                 );
               } else {
                 csvPatients.add(Patient(
-                  id: phone.isNotEmpty ? 'PAT-$phone' : 'PAT-${name.hashCode.abs()}',
+                  id: phone.isNotEmpty ? 'PAT-$phone' : 'PAT-${name.toLowerCase().replaceAll(' ', '_')}',
                   opNumber: effectiveOp,
                   name: name,
                   phone: phone,
                   email: email,
                   dob: dob,
+                  age: parsedAge,
                   gender: gender,
+                  address: resolvedAddr,
                   doctor: doctor,
                   medicalHistory: medHistory,
                   drugAllergies: drugAllergies,
@@ -755,7 +887,7 @@ class ApiService {
               for (final p in patients) {
                 for (final v in p.visits) {
                   final cleanVId = v.invoiceId.replaceAll(RegExp(r'^INV-'), '').toLowerCase().trim();
-                  if (cleanVId.isNotEmpty && cleanIId.isNotEmpty && (cleanVId == cleanIId || cleanIId.contains(cleanVId) || cleanVId.contains(cleanIId))) {
+                  if (cleanVId.isNotEmpty && cleanIId.isNotEmpty && cleanVId == cleanIId) {
                     if (v.notes.isNotEmpty) resolvedTreatment = v.notes;
                     break;
                   }
@@ -763,9 +895,7 @@ class ApiService {
                 if (resolvedTreatment.isNotEmpty) break;
               }
               if (resolvedTreatment.isEmpty) {
-                final pMatch = patients.where((p) =>
-                    (p.name.trim().toLowerCase() == pName.trim().toLowerCase()) ||
-                    (phone.isNotEmpty && p.phone == phone));
+                final pMatch = patients.where((p) => samePatientIdentity(p, name: pName, phone: phone, opNumber: rawOp));
                 if (pMatch.isNotEmpty && pMatch.first.diseaseHistory.isNotEmpty) {
                   resolvedTreatment = pMatch.first.diseaseHistory;
                 }

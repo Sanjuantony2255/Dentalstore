@@ -169,10 +169,18 @@ class InvoiceReceiptDialog extends StatelessWidget {
         } else {
           rows.removeAt(treatIdx);
         }
-      } else if (diff > 0) {
+      } else if (diff > 0.01) {
         rows.insert(0, InvoiceItemRow(
           index: 1,
           treatment: treatDesc,
+          nos: 1,
+          rate: diff,
+          amount: diff,
+        ));
+      } else if (diff < -0.01) {
+        rows.add(InvoiceItemRow(
+          index: rows.length + 1,
+          treatment: 'Discount / Adjustment',
           nos: 1,
           rate: diff,
           amount: diff,
@@ -872,55 +880,66 @@ ${breakdownList.join('\n')}
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const SizedBox(width: 60, child: Text('Bill No', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black))),
-                          const Text(':  ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black)),
-                          Text(billNo, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black)),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          const SizedBox(width: 60, child: Text('Name', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black))),
-                          const Text(':  ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black)),
-                          Text(invoice.patientName, style: const TextStyle(fontSize: 12, color: Colors.black)),
-                        ],
-                      ),
-                      if (invoice.phone.isNotEmpty) ...[
+                  Expanded(
+                    flex: 3,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SizedBox(width: 60, child: Text('Bill No', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black))),
+                            const Text(':  ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black)),
+                            Expanded(child: Text(billNo, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black), softWrap: true)),
+                          ],
+                        ),
                         const SizedBox(height: 4),
                         Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const SizedBox(width: 60, child: Text('Phone', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black))),
+                            const SizedBox(width: 60, child: Text('Name', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black))),
                             const Text(':  ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black)),
-                            Text(invoice.phone, style: const TextStyle(fontSize: 12, color: Colors.black)),
+                            Expanded(child: Text(invoice.patientName, style: const TextStyle(fontSize: 12, color: Colors.black), softWrap: true)),
+                          ],
+                        ),
+                        if (invoice.phone.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const SizedBox(width: 60, child: Text('Phone', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black))),
+                              const Text(':  ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black)),
+                              Expanded(child: Text(invoice.phone, style: const TextStyle(fontSize: 12, color: Colors.black), softWrap: true)),
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: 4),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SizedBox(width: 60, child: Text('Address', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black))),
+                            const Text(':  ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black)),
+                            Expanded(child: Text(invoice.address.isNotEmpty ? invoice.address : '-', style: const TextStyle(fontSize: 12, color: Colors.black), softWrap: true)),
                           ],
                         ),
                       ],
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          const SizedBox(width: 60, child: Text('Address', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black))),
-                          const Text(':  ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black)),
-                          Text(invoice.address.isNotEmpty ? invoice.address : '-', style: const TextStyle(fontSize: 12, color: Colors.black)),
-                        ],
-                      ),
-                    ],
+                    ),
                   ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text('Date : $dateStr', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black)),
-                      const SizedBox(height: 4),
-                      Text('OP No : ${invoice.opNumber.isNotEmpty ? invoice.opNumber : '-'}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black)),
-                      if (invoice.doctorConsulted.isNotEmpty) ...[
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text('Date : $dateStr', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black), textAlign: TextAlign.right, softWrap: true),
                         const SizedBox(height: 4),
-                        Text('Doctor : ${invoice.doctorConsulted}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black)),
+                        Text('OP No : ${invoice.opNumber.isNotEmpty ? invoice.opNumber : '-'}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black), textAlign: TextAlign.right, softWrap: true),
+                        if (invoice.doctorConsulted.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text('Doctor : ${invoice.doctorConsulted}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black), textAlign: TextAlign.right, softWrap: true),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ],
               ),

@@ -29,6 +29,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
   bool _isRevisit = false;
   bool _isAlreadyRegistered = false;
+  bool _opAutoFilled = false;
+  bool _isCheckingPatient = false;
+  String? _checkStatusMessage;
+  bool _checkStatusSuccess = false;
   String? _suggestedOpNumber;
   String? _suggestedPatientName;
   DateTime _selectedDate = DateTime.now();
@@ -132,13 +136,13 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   }
 
   double get _totalAmount {
-    final c = double.tryParse(_consultationController.text) ?? 0.0;
-    final t = double.tryParse(_treatmentChargeController.text) ?? 0.0;
-    final x = double.tryParse(_xrayController.text) ?? 0.0;
-    final p = double.tryParse(_pharmacyController.text) ?? 0.0;
+    final c = (double.tryParse(_consultationController.text) ?? 0.0).clamp(0.0, double.infinity);
+    final t = (double.tryParse(_treatmentChargeController.text) ?? 0.0).clamp(0.0, double.infinity);
+    final x = (double.tryParse(_xrayController.text) ?? 0.0).clamp(0.0, double.infinity);
+    final p = (double.tryParse(_pharmacyController.text) ?? 0.0).clamp(0.0, double.infinity);
     double customs = 0.0;
     for (final row in _customChargeRows) {
-      customs += double.tryParse(row['amount']?.text ?? '') ?? 0.0;
+      customs += (double.tryParse(row['amount']?.text ?? '') ?? 0.0).clamp(0.0, double.infinity);
     }
     return c + t + x + p + customs;
   }
@@ -163,36 +167,29 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   }
 
   void _checkExistingPatient() {
-    final cleanName = _nameController.text.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
     final qDigits = _phoneController.text.replaceAll(RegExp(r'\D'), '');
     final q10 = qDigits.length >= 10 ? qDigits.substring(qDigits.length - 10) : '';
 
     if (q10.isNotEmpty) {
-      final matches = widget.storage.patients.where((p) {
-        final pDigits = p.phone.replaceAll(RegExp(r'\D'), '');
-        final p10 = pDigits.length >= 10 ? pDigits.substring(pDigits.length - 10) : '';
-        return (p10.isNotEmpty && p10 == q10) || (pDigits.isNotEmpty && pDigits == qDigits);
-      }).toList();
+      final matches = widget.storage.patients.where((p) =>
+        ApiService.samePatientIdentity(p, name: _nameController.text, phone: _phoneController.text)
+      ).toList();
 
       if (matches.isNotEmpty) {
-        Patient matched = matches.first;
-        if (cleanName.length >= 2 && matches.length > 1) {
-          final exactOrSub = matches.firstWhere(
-            (p) {
-              final pName = p.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-              return pName == cleanName || pName.contains(cleanName) || cleanName.contains(pName);
-            },
-            orElse: () => matches.first,
-          );
-          matched = exactOrSub;
-        }
-
-        final op = matched.opNumber.isNotEmpty ? matched.opNumber : 'OP-${matched.id.replaceAll(RegExp(r'\D'), '')}';
+        final matched = matches.firstWhere(
+          (p) => p.opNumber.trim().isNotEmpty,
+          orElse: () => matches.first,
+        );
+        final op = matched.opNumber.trim();
+        final hasUserTypedOp = _opController.text.trim().isNotEmpty && !_opAutoFilled;
         setState(() {
           _isAlreadyRegistered = true;
-          _suggestedOpNumber = op;
+          _suggestedOpNumber = op.isNotEmpty ? op : null;
           _suggestedPatientName = matched.name;
-          _opController.text = op;
+          if (op.isNotEmpty && !hasUserTypedOp) {
+            _opController.text = op;
+            _opAutoFilled = true;
+          }
         });
         if (_nameController.text.trim().isEmpty) {
           _populatePatientData(matched);
@@ -206,7 +203,129 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         _isAlreadyRegistered = false;
         _suggestedOpNumber = null;
         _suggestedPatientName = null;
+        if (_opAutoFilled) {
+          _opController.clear();
+          _opAutoFilled = false;
+        }
       });
+    }
+  }
+
+  /// Checks Google Sheets & local patient directory by matching Name + Phone, then autofills OP, Age & Address.
+  Future<void> _handleCheckPatientPressed() async {
+    final nameVal = _nameController.text.trim();
+    final phoneVal = _phoneController.text.trim();
+    final qDigits = phoneVal.replaceAll(RegExp(r'\D'), '');
+    final q10 = qDigits.length >= 10 ? qDigits.substring(qDigits.length - 10) : '';
+
+    if (nameVal.length < 2 || q10.length < 10) {
+      setState(() {
+        _checkStatusSuccess = false;
+        _checkStatusMessage = 'Please enter Full Name and a 10-digit Phone Number to check the patient.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isCheckingPatient = true;
+      _checkStatusMessage = null;
+    });
+
+    try {
+      Patient? matched;
+
+      // 1. Query cloud search by phone and name first for fresh sheet data
+      final cloudByPhone = await ApiService.searchPatientsInCloud(q10);
+      final cloudMatches = cloudByPhone.where((p) =>
+        ApiService.samePatientIdentity(p, name: nameVal, phone: phoneVal)
+      ).toList();
+
+      if (cloudMatches.isNotEmpty) {
+        matched = cloudMatches.firstWhere(
+          (p) => p.opNumber.trim().isNotEmpty,
+          orElse: () => cloudMatches.first,
+        );
+      }
+
+      // 2. Sync full sheet directory if not found yet (or to enrich missing OP/age/address)
+      if (matched == null || matched.opNumber.trim().isEmpty || matched.age == 0 || matched.address.trim().isEmpty) {
+        await widget.storage.syncWithCloud();
+        final localMatches = widget.storage.patients.where((p) =>
+          ApiService.samePatientIdentity(p, name: nameVal, phone: phoneVal)
+        ).toList();
+        if (localMatches.isNotEmpty) {
+          final bestLocal = localMatches.firstWhere(
+            (p) => p.opNumber.trim().isNotEmpty,
+            orElse: () => localMatches.first,
+          );
+          if (matched == null) {
+            matched = bestLocal;
+          } else {
+            matched = Patient(
+              id: matched.id.isNotEmpty ? matched.id : bestLocal.id,
+              opNumber: matched.opNumber.trim().isNotEmpty ? matched.opNumber : bestLocal.opNumber,
+              name: matched.name.isNotEmpty ? matched.name : bestLocal.name,
+              phone: matched.phone.isNotEmpty ? matched.phone : bestLocal.phone,
+              dob: matched.dob.isNotEmpty ? matched.dob : bestLocal.dob,
+              age: matched.age > 0 ? matched.age : bestLocal.age,
+              address: matched.address.trim().isNotEmpty ? matched.address : bestLocal.address,
+              gender: matched.gender.isNotEmpty ? matched.gender : bestLocal.gender,
+              doctor: matched.doctor.isNotEmpty ? matched.doctor : bestLocal.doctor,
+              registrationDate: matched.registrationDate.isNotEmpty ? matched.registrationDate : bestLocal.registrationDate,
+              visits: bestLocal.visits.isNotEmpty ? bestLocal.visits : matched.visits,
+            );
+          }
+        }
+      }
+
+      if (!mounted) return;
+
+      if (matched != null) {
+        final op = matched.opNumber.trim();
+        final filledParts = <String>[];
+        setState(() {
+          _isRevisit = true;
+          _isAlreadyRegistered = true;
+          _suggestedPatientName = matched!.name;
+          _suggestedOpNumber = op.isNotEmpty ? op : null;
+          if (op.isNotEmpty) {
+            _opController.text = op;
+            _opAutoFilled = true;
+            filledParts.add('OP: $op');
+          }
+          if (matched.age > 0) {
+            _ageController.text = matched.age.toString();
+            filledParts.add('Age: ${matched.age}');
+          }
+          if (matched.address.trim().isNotEmpty) {
+            _addressController.text = matched.address.trim();
+            filledParts.add('Address');
+          }
+          if (matched.gender.trim().isNotEmpty) {
+            _gender = matched.gender.trim();
+          }
+          _checkStatusSuccess = true;
+          _checkStatusMessage = filledParts.isNotEmpty
+              ? 'Existing patient found (${matched.name})! Auto-filled ${filledParts.join(', ')}.'
+              : 'Existing patient found (${matched.name}), but OP, Age, and Address are blank in sheet.';
+        });
+      } else {
+        setState(() {
+          _checkStatusSuccess = false;
+          _checkStatusMessage = 'No existing patient found matching Name "$nameVal" & Phone "$phoneVal".';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _checkStatusSuccess = false;
+          _checkStatusMessage = 'Could not reach sheet right now; checked local records.';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isCheckingPatient = false);
+      }
     }
   }
 
@@ -219,15 +338,18 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   }
 
   void _populatePatientData(Patient existing) {
-    final op = existing.opNumber.isNotEmpty ? existing.opNumber : 'OP-${existing.id.replaceAll(RegExp(r'\D'), '')}';
+    final op = existing.opNumber.trim();
     setState(() {
       _isRevisit = true;
       _isAlreadyRegistered = true;
-      _suggestedOpNumber = op;
+      _suggestedOpNumber = op.isNotEmpty ? op : null;
       _suggestedPatientName = existing.name;
       _nameController.text = existing.name;
       _phoneController.text = existing.phone;
-      _opController.text = op;
+      if (op.isNotEmpty) {
+        _opController.text = op;
+        _opAutoFilled = true;
+      }
       _ageController.text = existing.age > 0 ? existing.age.toString() : '';
       _emailController.text = existing.email;
       _addressController.text = existing.address;
@@ -510,53 +632,46 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         : DateFormat('yyyy-MM-dd').format(_selectedDate);
     final invId = 'INV-${now.year}-${DateFormat('MMddHHmm').format(now)}';
 
-    final cleanName = _nameController.text.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
     final qDigits = _phoneController.text.replaceAll(RegExp(r'\D'), '');
     final q10 = qDigits.length >= 10 ? qDigits.substring(qDigits.length - 10) : '';
     final currentOp = _opController.text.trim();
 
-    // Match patient by phone (last 10 digits), or OP number, preserving their single permanent OP
+    // Match patient by OP number or Phone+Name without overwriting an explicitly entered OP
     Patient existing = Patient(id: '', opNumber: '', name: '', phone: '', gender: '', doctor: '', registrationDate: '');
-    if (q10.isNotEmpty) {
-      final phoneMatches = widget.storage.patients.where((p) {
-        final pDigits = p.phone.replaceAll(RegExp(r'\D'), '');
-        final p10 = pDigits.length >= 10 ? pDigits.substring(pDigits.length - 10) : '';
-        return (p10.isNotEmpty && p10 == q10) || (pDigits.isNotEmpty && pDigits == qDigits);
-      }).toList();
-
-      if (phoneMatches.isNotEmpty) {
-        if (phoneMatches.length == 1) {
-          existing = phoneMatches.first;
-        } else {
-          existing = phoneMatches.firstWhere(
-            (p) {
-              final pName = p.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-              return pName == cleanName || pName.contains(cleanName) || cleanName.contains(pName);
-            },
-            orElse: () => phoneMatches.first,
-          );
-        }
-      }
-    }
-
-    if (existing.id.isEmpty && currentOp.isNotEmpty) {
+    if (currentOp.isNotEmpty) {
       existing = widget.storage.patients.firstWhere(
         (p) => p.opNumber.trim().toLowerCase() == currentOp.toLowerCase(),
         orElse: () => Patient(id: '', opNumber: '', name: '', phone: '', gender: '', doctor: '', registrationDate: ''),
       );
     }
 
-    String opNumber = _opController.text.trim();
+    if (existing.id.isEmpty && q10.isNotEmpty) {
+      final identityMatches = widget.storage.patients.where((p) =>
+        ApiService.samePatientIdentity(p, name: _nameController.text, phone: _phoneController.text)
+      ).toList();
+      if (identityMatches.isNotEmpty) {
+        existing = identityMatches.firstWhere(
+          (p) => p.opNumber.trim().isNotEmpty,
+          orElse: () => identityMatches.first,
+        );
+      }
+    }
+
+    final enteredOp = _opController.text.trim();
+    final hasExplicitManualOp = enteredOp.isNotEmpty && !_opAutoFilled;
+    String opNumber = enteredOp;
     if (existing.id.isNotEmpty) {
-      final foundOp = existing.opNumber.isNotEmpty ? existing.opNumber : 'OP-${existing.id.replaceAll(RegExp(r'\D'), '')}';
-      opNumber = foundOp;
-      _opController.text = foundOp;
       _isRevisit = true;
-    } else if (opNumber.isEmpty) {
+      if (!hasExplicitManualOp && existing.opNumber.trim().isNotEmpty) {
+        opNumber = existing.opNumber.trim();
+      }
+    }
+    if (opNumber.isEmpty) {
       final pfx = DateFormat('yyMM').format(now);
       final randomSuffix = 1000 + (now.millisecondsSinceEpoch % 9000);
       opNumber = 'OP-$pfx-$randomSuffix';
     }
+    _opController.text = opNumber;
 
     final patientId = (_isRevisit || existing.id.isNotEmpty) && opNumber.isNotEmpty
         ? 'PAT-$opNumber'
@@ -584,10 +699,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         .where((c) => c.title.isNotEmpty || c.amount > 0)
         .toList();
 
-    final tChargeVal = double.tryParse(_treatmentChargeController.text) ?? 0.0;
-    final consultVal = double.tryParse(_consultationController.text) ?? 0.0;
-    final xrayVal = double.tryParse(_xrayController.text) ?? 0.0;
-    final pharmVal = double.tryParse(_pharmacyController.text) ?? 0.0;
+    final tChargeVal = (double.tryParse(_treatmentChargeController.text) ?? 0.0).clamp(0.0, double.infinity);
+    final consultVal = (double.tryParse(_consultationController.text) ?? 0.0).clamp(0.0, double.infinity);
+    final xrayVal = (double.tryParse(_xrayController.text) ?? 0.0).clamp(0.0, double.infinity);
+    final pharmVal = (double.tryParse(_pharmacyController.text) ?? 0.0).clamp(0.0, double.infinity);
     final treatText = _treatmentController.text.trim().isNotEmpty
         ? _treatmentController.text.trim()
         : effectiveDisease;
@@ -674,6 +789,13 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   void _resetForm() {
     _formKey.currentState?.reset();
     _isRevisit = false;
+    _isAlreadyRegistered = false;
+    _opAutoFilled = false;
+    _isCheckingPatient = false;
+    _checkStatusMessage = null;
+    _checkStatusSuccess = false;
+    _suggestedOpNumber = null;
+    _suggestedPatientName = null;
     _selectedDate = DateTime.now();
     _dateController.text = DateFormat('yyyy-MM-dd').format(_selectedDate);
     _nameController.clear();
@@ -967,6 +1089,66 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter patient name' : null,
                         onChanged: _onNameChanged,
                       ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _isCheckingPatient ? null : _handleCheckPatientPressed,
+                          icon: _isCheckingPatient
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.person_search, size: 19),
+                          label: Text(
+                            _isCheckingPatient ? 'Checking Sheet...' : 'Check the Patient',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF0F766E),
+                            side: const BorderSide(color: Color(0xFF0F766E), width: 1.3),
+                            backgroundColor: const Color(0xFFF0FDFA),
+                            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      if (_checkStatusMessage != null) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: _checkStatusSuccess ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: _checkStatusSuccess ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
+                            ),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                _checkStatusSuccess ? Icons.check_circle_outline : Icons.info_outline,
+                                size: 17,
+                                color: _checkStatusSuccess ? const Color(0xFF047857) : const Color(0xFFB45309),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _checkStatusMessage!,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: _checkStatusSuccess ? const Color(0xFF065F46) : const Color(0xFF92400E),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 14),
                       Row(
                         children: [
@@ -1005,6 +1187,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                           Expanded(
                             child: TextFormField(
                               controller: _opController,
+                              onChanged: (_) {
+                                if (_opAutoFilled) {
+                                  setState(() => _opAutoFilled = false);
+                                }
+                              },
                               decoration: InputDecoration(
                                 labelText: 'OP / Record Number',
                                 prefixIcon: const Icon(Icons.tag, size: 20),

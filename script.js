@@ -761,6 +761,11 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         phoneInput.addEventListener('blur', checkAndFillExistingOpNumber);
     }
+    if (opNumberInput) {
+        opNumberInput.addEventListener('input', () => {
+            delete opNumberInput.dataset.autoFilled;
+        });
+    }
 
     // Auto-fill from URL query parameters (from Search/Patients Revisit button)
     try {
@@ -863,9 +868,11 @@ document.addEventListener('DOMContentLoaded', () => {
         data.age = (data.age || '').toString().trim();
         if (data.age) data.dob = `${data.age} yrs`;
 
-        // Resolve OP Number across cached directory
+        // Resolve OP Number preserving an explicitly entered OP before cached directory lookup
         const rawName = (data.fullName || '').trim().toLowerCase().replace(/\s+/g, ' ');
         const rawPhone10 = C.last10Digits(data.phone);
+        const enteredOp = opNumberInput ? opNumberInput.value.trim() : '';
+        const wasAutoFilledOp = Boolean(opNumberInput && opNumberInput.dataset.autoFilled === 'true');
         let existingMatchOp = null;
 
         if (rawPhone10.length >= 10 || rawName.length >= 2) {
@@ -874,11 +881,12 @@ document.addEventListener('DOMContentLoaded', () => {
             if (found && found.opNumber) existingMatchOp = found.opNumber;
         }
 
-        if (!existingMatchOp && opNumberInput && opNumberInput.value.trim()) {
-            existingMatchOp = opNumberInput.value.trim();
-        }
-        if (existingMatchOp) {
+        if (enteredOp && !wasAutoFilledOp) {
+            data.opNumber = enteredOp;
+        } else if (existingMatchOp) {
             data.opNumber = existingMatchOp;
+        } else if (enteredOp) {
+            data.opNumber = enteredOp;
         } else {
             const randomCode = Math.floor(1000 + Math.random() * 9000);
             const prefix = `${now.getFullYear().toString().slice(-2)}${pad(now.getMonth() + 1)}`;
@@ -972,11 +980,14 @@ document.addEventListener('DOMContentLoaded', () => {
             if (result && result.status === 'success') {
                 syncedOnline = true;
                 const returnedInv = result.invoice || {};
-                if (returnedInv.opNumber) data.opNumber = String(returnedInv.opNumber).trim();
+                const finalOp = (!wasAutoFilledOp && enteredOp)
+                    ? enteredOp
+                    : ((returnedInv.opNumber && String(returnedInv.opNumber).trim()) || data.opNumber);
+                data.opNumber = finalOp;
                 localInvoice = C.normalizeInvoiceRecord({
                     ...localInvoice,
                     invoiceNo: returnedInv.invoiceNo || localInvoice.invoiceNo,
-                    opNumber: returnedInv.opNumber || data.opNumber,
+                    opNumber: finalOp,
                     driveFileUrl: returnedInv.driveFileUrl || '',
                     driveDownloadUrl: returnedInv.driveDownloadUrl || ''
                 });

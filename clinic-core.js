@@ -547,7 +547,7 @@
             patients[idx] = {
                 ...existing,
                 ...patientRecord,
-                opNumber: existing.opNumber || patientRecord.opNumber || '',
+                opNumber: patientRecord.opNumber || existing.opNumber || '',
                 latestVisit: visitEntry.timestamp,
                 visitsCount: visits.length,
                 totalBilled: visits.reduce((s, v) => s + parseNum(v.totalAmount), 0),

@@ -1,13 +1,18 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dental_care_app/models/patient.dart';
 import 'package:dental_care_app/models/appointment.dart';
 import 'package:dental_care_app/models/invoice.dart';
 import 'package:dental_care_app/services/storage_service.dart';
+import 'package:dental_care_app/services/api_service.dart';
 import 'package:dental_care_app/constants/treatments.dart';
 import 'package:dental_care_app/widgets/invoice_receipt_dialog.dart';
+import 'package:dental_care_app/screens/registration_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  SharedPreferences.setMockInitialValues({});
 
   group('Dental Care App Models & Service Unit Tests', () {
     test('Patient model serialization and deserialization', () {
@@ -322,6 +327,141 @@ void main() {
       await storage.setUserRole('staff');
       expect(storage.userRole, 'staff');
       expect(storage.isAdmin, false);
+    });
+
+    test('savePatient preserves explicit OP number without inventing OP-PAT- IDs', () async {
+      final storage = StorageService();
+      await storage.savePatient(Patient(
+        id: 'PAT-OP-501',
+        opNumber: '',
+        name: 'Asha Nair',
+        phone: '9876501234',
+        gender: 'Female',
+        doctor: 'Dr. Jeswin Jose BDS',
+        registrationDate: '2026-11-20',
+      ));
+
+      final blankSaved = storage.patients.firstWhere((p) => p.name == 'Asha Nair');
+      expect(blankSaved.opNumber, '');
+
+      await storage.savePatient(Patient(
+        id: 'PAT-OP-501',
+        opNumber: 'OP-501',
+        name: 'Asha Nair',
+        phone: '9876501234',
+        gender: 'Female',
+        doctor: 'Dr. Jeswin Jose BDS',
+        registrationDate: '2026-11-21',
+      ));
+
+      final saved = storage.patients.firstWhere((p) => p.name == 'Asha Nair');
+      expect(saved.opNumber, 'OP-501');
+
+      // Subsequent revisit with blank or changed OP keeps established permanent OP
+      await storage.savePatient(Patient(
+        id: 'PAT-OP-501',
+        opNumber: '',
+        name: 'Asha Nair',
+        phone: '9876501234',
+        gender: 'Female',
+        doctor: 'Dr. Jeswin Jose BDS',
+        registrationDate: '2026-11-22',
+      ));
+      final updated = storage.patients.firstWhere((p) => p.name == 'Asha Nair');
+      expect(updated.opNumber, 'OP-501');
+    });
+
+    test('samePatientIdentity distinguishes different names sharing one phone number', () {
+      final spouseA = Patient(
+        id: 'PAT-OP-701',
+        opNumber: 'OP-701',
+        name: 'Rahul Menon',
+        phone: '+91 9847001122',
+        gender: 'Male',
+        doctor: 'Dr. Jeswin Jose BDS',
+        registrationDate: '2026-11-01',
+      );
+      expect(ApiService.samePatientIdentity(spouseA, name: 'Rahul Menon', phone: '9847001122'), true);
+      expect(ApiService.samePatientIdentity(spouseA, name: 'Meera Menon', phone: '9847001122'), false);
+      expect(ApiService.samePatientIdentity(spouseA, opNumber: 'op-701'), true);
+    });
+
+    test('InvoiceReceiptDialog adds discount adjustment when fixed charges exceed totalAmount', () {
+      final invWithTreatment = Invoice(
+        id: 'INV-DISC-1',
+        patientName: 'Test Discount',
+        phone: '9999900000',
+        doctor: 'Dr. Jeswin Jose BDS',
+        date: '2026-11-25',
+        consultationCharge: 300.0,
+        treatmentCharge: 1000.0,
+        treatment: 'SCALING',
+        xrayCharge: 200.0,
+        pharmacyCharge: 0.0,
+        totalAmount: 1300.0,
+        paymentMode: 'Cash',
+      );
+      final adjRows = InvoiceReceiptDialog.getInvoiceItemRows(invWithTreatment);
+      expect(adjRows.fold<double>(0.0, (s, r) => s + r.amount), 1300.0);
+
+      final invFixedOnly = Invoice(
+        id: 'INV-DISC-2',
+        patientName: 'Test Discount Fixed',
+        phone: '9999900001',
+        doctor: 'Dr. Jeswin Jose BDS',
+        date: '2026-11-25',
+        consultationCharge: 300.0,
+        treatmentCharge: 0.0,
+        treatment: 'CONSULTATION',
+        xrayCharge: 200.0,
+        customCharges: [CustomChargeItem(title: 'CROWN', amount: 1000.0)],
+        totalAmount: 1300.0,
+        paymentMode: 'Cash',
+      );
+      final rows = InvoiceReceiptDialog.getInvoiceItemRows(invFixedOnly);
+      final sum = rows.fold<double>(0.0, (s, r) => s + r.amount);
+      expect(sum, 1300.0);
+      expect(rows.any((r) => r.treatment == 'Discount / Adjustment' && r.amount == -200.0), true);
+    });
+
+    testWidgets('RegistrationScreen renders Check the Patient button and auto-fills OP/Age/Address on phone/name entry', (WidgetTester tester) async {
+      final storage = StorageService();
+      await tester.runAsync(() async {
+        await storage.savePatient(Patient(
+          id: 'PAT-OP-888',
+          opNumber: 'OP-888',
+          name: 'Sreelakshmi K',
+          phone: '9447008899',
+          age: 29,
+          address: 'Kottayam, Kerala',
+          gender: 'Female',
+          doctor: 'Dr. Jeswin Jose BDS',
+          registrationDate: '2026-11-10',
+        ));
+      });
+
+      await tester.pumpWidget(MaterialApp(
+        home: RegistrationScreen(storage: storage),
+      ));
+      await tester.pump();
+
+      expect(find.text('Check the Patient'), findsOneWidget);
+
+      await tester.enterText(find.widgetWithText(TextFormField, 'Mobile Phone Number *'), '9447008899');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Patient Full Name *'), 'Sreelakshmi K');
+      await tester.pump();
+
+      expect(find.text('OP-888'), findsWidgets);
+
+      // Tapping Check the Patient without a matching 10-digit phone or name shows validation prompt locally
+      await tester.enterText(find.widgetWithText(TextFormField, 'Mobile Phone Number *'), '123');
+      await tester.pump();
+      final checkBtn = find.text('Check the Patient');
+      await tester.ensureVisible(checkBtn);
+      await tester.tap(checkBtn);
+      await tester.pump();
+
+      expect(find.textContaining('Please enter Full Name and a 10-digit Phone Number'), findsOneWidget);
     });
   });
 }
