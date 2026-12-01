@@ -361,7 +361,7 @@ document.addEventListener('DOMContentLoaded', () => {
         let cCash = 0, cUpi = 0, cCard = 0, cPending = 0;
         allLedgerTransactions.forEach(t => {
             const m = (t.paymentMode || '').toLowerCase();
-            if (m.includes('upi') || m.includes('online')) cUpi++;
+            if (m.includes('upi') || m.includes('online') || m.includes('gpay')) cUpi++;
             else if (m.includes('card')) cCard++;
             else if (m.includes('pending')) cPending++;
             else if (m.includes('cash')) cCash++;

@@ -41,6 +41,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const genderSelect = document.getElementById('gender');
     const alreadyRegisteredAlert = document.getElementById('alreadyRegisteredAlert');
     const suggestedOpBadge = document.getElementById('suggestedOpBadge');
+    const checkPatientBtn = document.getElementById('checkPatientBtn');
+    const checkPatientLoader = document.getElementById('checkPatientLoader');
+    const checkPatientStatus = document.getElementById('checkPatientStatus');
 
     const medicalHistorySelect = document.getElementById('medicalHistorySelect');
     const medicalHistoryInput = document.getElementById('medicalHistory');
@@ -282,26 +285,34 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function calculateTotal() {
-        const consultation = parseFloat(consultationInput ? consultationInput.value : 0) || 0;
-        const treatment = parseFloat(treatmentChargeInput ? treatmentChargeInput.value : 0) || 0;
-        const xray = parseFloat(xrayInput ? xrayInput.value : 0) || 0;
-        const pharmacy = parseFloat(pharmacyInput ? pharmacyInput.value : 0) || 0;
+        const consultation = Math.max(0, parseFloat(consultationInput ? consultationInput.value : 0) || 0);
+        const treatment = Math.max(0, parseFloat(treatmentChargeInput ? treatmentChargeInput.value : 0) || 0);
+        const xray = Math.max(0, parseFloat(xrayInput ? xrayInput.value : 0) || 0);
+        const pharmacy = Math.max(0, parseFloat(pharmacyInput ? pharmacyInput.value : 0) || 0);
 
         let customTotal = 0;
         if (customChargesList) {
             customChargesList.querySelectorAll('.custom-charge-row').forEach(row => {
                 const amtInput = row.querySelector('.charge-amt-input');
-                if (amtInput) customTotal += (parseFloat(amtInput.value) || 0);
+                if (amtInput) customTotal += Math.max(0, parseFloat(amtInput.value) || 0);
             });
         }
 
-        const total = consultation + treatment + xray + pharmacy + customTotal;
+        const total = C.roundMoney(consultation + treatment + xray + pharmacy + customTotal);
         if (displayTotal) displayTotal.textContent = total.toFixed(2);
         if (totalAmountInput) totalAmountInput.value = total.toFixed(2);
     }
 
     if (consultationInput) consultationInput.addEventListener('input', calculateTotal);
     if (treatmentChargeInput) treatmentChargeInput.addEventListener('input', calculateTotal);
+    if (treatmentNosInput) {
+        treatmentNosInput.addEventListener('input', () => {
+            if (treatmentNosInput.value !== '' && parseInt(treatmentNosInput.value, 10) < 1) {
+                treatmentNosInput.value = '1';
+            }
+            calculateTotal();
+        });
+    }
     if (xrayInput) xrayInput.addEventListener('input', calculateTotal);
     if (pharmacyInput) pharmacyInput.addEventListener('input', calculateTotal);
     if (addCustomChargeBtn) addCustomChargeBtn.addEventListener('click', () => addCustomChargeRow('', ''));
@@ -481,8 +492,21 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // 5. Auto-Lookup for Returning Patient OP Number
+    // 5. Auto-Lookup & Explicit Check for Existing Patient (from Google Sheet)
     let isOpLookupInProgress = false;
+
+    function setCheckPatientStatus(msg, type = 'info') {
+        if (!checkPatientStatus) return;
+        if (!msg) {
+            checkPatientStatus.style.display = 'none';
+            checkPatientStatus.textContent = '';
+            checkPatientStatus.className = 'check-patient-status';
+            return;
+        }
+        checkPatientStatus.textContent = msg;
+        checkPatientStatus.className = `check-patient-status ${type}`;
+        checkPatientStatus.style.display = 'flex';
+    }
 
     function setAlreadyRegisteredValidation(opNo) {
         if (opNumberInput && opNo) {
@@ -501,73 +525,222 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    function normalizePersonName(val) {
+        return String(val || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    }
+
+    function findBestMatchingPatient(list, rawName, rawPhone, rawOp, { requireNameAndPhone = false } = {}) {
+        if (!Array.isArray(list) || list.length === 0) return null;
+        const nameVal = normalizePersonName(rawName);
+        const phoneDigits = C.digitsOnly(rawPhone);
+        const phone10 = C.last10Digits(rawPhone);
+        const opVal = String(rawOp || '').trim().toLowerCase();
+
+        const candidates = [];
+        for (const p of list) {
+            if (!p) continue;
+            const cOp = String(p.opNumber || '').trim();
+            const cName = normalizePersonName(p.fullName || p.patientName || p.name);
+            const cDigits = C.digitsOnly(p.phone);
+            const c10 = C.last10Digits(p.phone);
+
+            const phoneMatches = Boolean(
+                (phone10.length >= 10 && c10.length >= 10 && phone10 === c10) ||
+                (phoneDigits.length >= 6 && cDigits.length >= 6 && (cDigits === phoneDigits || cDigits.endsWith(phoneDigits) || phoneDigits.endsWith(cDigits)))
+            );
+            const exactName = Boolean(nameVal && cName && cName === nameVal);
+            const partialName = Boolean(nameVal.length >= 2 && cName && (cName.includes(nameVal) || nameVal.includes(cName)));
+            const opMatches = Boolean(opVal && cOp && cOp.toLowerCase() === opVal);
+
+            let score = 0;
+            if (requireNameAndPhone) {
+                if (!(phoneMatches && (exactName || partialName))) continue;
+                score = exactName ? 100 : 50;
+            } else {
+                if (opMatches) score = 120;
+                else if (phoneMatches && exactName) score = 100;
+                else if (phoneMatches && partialName) score = 70;
+                else if (phoneMatches && nameVal.length < 2) score = 40;
+                else continue;
+            }
+
+            if (cOp) score += 20;
+            if (p.address || p.email) score += 10;
+            if (C.extractAgeFromDob(p.dob, p.age)) score += 10;
+            candidates.push({ patient: p, score });
+        }
+
+        if (candidates.length === 0) return null;
+        candidates.sort((a, b) => b.score - a.score);
+
+        // Merge non-empty OP, age, address, gender across matching candidates/visits so older partial rows still fill everything
+        const best = { ...candidates[0].patient };
+        const pool = [...candidates.map(c => c.patient)];
+        if (Array.isArray(best.visits)) pool.push(...best.visits);
+
+        for (const item of pool) {
+            if (!item) continue;
+            if (!best.opNumber && item.opNumber) best.opNumber = String(item.opNumber).trim();
+            if (!best.address && (item.address || item.email)) best.address = String(item.address || item.email).trim();
+            if (!best.email && (item.email || item.address)) best.email = String(item.email || item.address).trim();
+            if (!C.extractAgeFromDob(best.dob, best.age)) {
+                const altAge = C.extractAgeFromDob(item.dob, item.age);
+                if (altAge) {
+                    best.age = altAge;
+                    best.dob = item.dob || `${altAge} yrs`;
+                }
+            }
+            if ((!best.gender || best.gender === 'Not Specified') && item.gender) best.gender = item.gender;
+        }
+        return best;
+    }
+
+    function applyMatchedPatientFields(match, { overwrite = false } = {}) {
+        if (!match) return { hasOp: false, hasAge: false, hasAddr: false };
+        if (match.opNumber) {
+            setAlreadyRegisteredValidation(match.opNumber);
+        } else if (overwrite) {
+            clearAlreadyRegisteredValidation();
+        }
+        if (fullNameInput && (overwrite || !fullNameInput.value.trim()) && (match.fullName || match.patientName || match.name)) {
+            fullNameInput.value = match.fullName || match.patientName || match.name;
+        }
+        const addrVal = String(match.address || match.email || '').trim();
+        if (addressInput && addrVal && (overwrite || !addressInput.value.trim())) {
+            addressInput.value = addrVal;
+        }
+        const extractedAge = C.extractAgeFromDob(match.dob, match.age);
+        if (ageInput && extractedAge && (overwrite || !ageInput.value.trim())) {
+            ageInput.value = extractedAge;
+        }
+        if (genderSelect && match.gender && (overwrite || !genderSelect.value)) {
+            const gLow = String(match.gender).toLowerCase();
+            if (gLow.startsWith('m')) genderSelect.value = 'Male';
+            else if (gLow.startsWith('f')) genderSelect.value = 'Female';
+            else if (gLow === 'other') genderSelect.value = 'Other';
+        }
+        return {
+            hasOp: Boolean(match.opNumber),
+            hasAge: Boolean(extractedAge),
+            hasAddr: Boolean(addrVal)
+        };
+    }
+
+    async function lookupPatientFromSheet(rawName, rawPhone, rawOp, { requireNameAndPhone = false, forceCloud = false } = {}) {
+        const phoneDigits = C.digitsOnly(rawPhone);
+        const queryStr = phoneDigits || rawName.trim() || rawOp.trim();
+
+        let cloudPool = [];
+        if (forceCloud) {
+            const [syncRes, searchRes] = await Promise.allSettled([
+                C.syncAllFromCloud({ force: true }),
+                queryStr
+                    ? C.fetchWithTimeout(`${SCRIPT_URL}?action=search&query=${encodeURIComponent(queryStr)}`, {}, 10000).then(r => r.json())
+                    : Promise.resolve(null)
+            ]);
+            if (syncRes.status === 'fulfilled' && syncRes.value && Array.isArray(syncRes.value.patients)) {
+                cachedDirectoryPatients = syncRes.value.patients;
+                cloudPool.push(...syncRes.value.patients);
+            }
+            if (searchRes.status === 'fulfilled' && searchRes.value && searchRes.value.status === 'success' && Array.isArray(searchRes.value.data)) {
+                cloudPool.push(...searchRes.value.data);
+            }
+        } else {
+            const cachedList = C.readJsonStorage(C.STORAGE_KEYS.patients, []);
+            const localMatch = findBestMatchingPatient([...cachedList, ...(cachedDirectoryPatients || [])], rawName, rawPhone, rawOp, { requireNameAndPhone });
+            if (localMatch) return localMatch;
+
+            if (C.last10Digits(rawPhone).length >= 10) {
+                const res = await C.fetchWithTimeout(`${SCRIPT_URL}?action=search&query=${encodeURIComponent(phoneDigits)}`, {}, 8000);
+                const json = await res.json();
+                if (json && json.status === 'success' && Array.isArray(json.data)) {
+                    cloudPool.push(...json.data);
+                }
+            }
+        }
+
+        const cachedFallback = C.readJsonStorage(C.STORAGE_KEYS.patients, []);
+        const combined = [...cloudPool, ...(cachedDirectoryPatients || []), ...cachedFallback];
+        return findBestMatchingPatient(combined, rawName, rawPhone, rawOp, { requireNameAndPhone });
+    }
+
+    async function handleCheckPatientClick() {
+        const rawName = fullNameInput ? fullNameInput.value.trim() : '';
+        const rawPhone = phoneInput ? phoneInput.value.trim() : '';
+        const phoneDigits = C.digitsOnly(rawPhone);
+
+        if (rawName.length < 2 || phoneDigits.length < 6) {
+            setCheckPatientStatus('Please enter both Full Name and Phone Number first to check the patient.', 'warning');
+            showToast('Enter Name & Phone', 'Please type Full Name and Phone Number before checking.', 'error');
+            if (rawName.length < 2 && fullNameInput) fullNameInput.focus();
+            else if (phoneInput) phoneInput.focus();
+            return;
+        }
+
+        if (checkPatientBtn) checkPatientBtn.disabled = true;
+        if (checkPatientLoader) checkPatientLoader.style.display = 'inline-block';
+        setCheckPatientStatus('Checking Google Sheet for matching patient record...', 'loading');
+
+        try {
+            const match = await lookupPatientFromSheet(rawName, rawPhone, '', {
+                requireNameAndPhone: true,
+                forceCloud: true
+            });
+
+            if (match) {
+                const filled = applyMatchedPatientFields(match, { overwrite: true });
+                const filledParts = [];
+                if (filled.hasOp) filledParts.push(`OP No: ${match.opNumber}`);
+                if (filled.hasAge) filledParts.push(`Age: ${ageInput.value}`);
+                if (filled.hasAddr) filledParts.push('Address');
+                const detailMsg = filledParts.length > 0
+                    ? `Auto-filled ${filledParts.join(' • ')}.`
+                    : 'No OP Number, Age, or Address recorded in sheet yet.';
+                const opNote = filled.hasOp ? '' : ' (No OP Number in sheet yet)';
+                setCheckPatientStatus(`✓ Existing Patient Found: ${match.fullName || rawName}${opNote}. ${detailMsg}`, 'found');
+                showToast('Existing Patient Found ✓', `${match.fullName || rawName} • ${detailMsg}`, 'success');
+            } else {
+                clearAlreadyRegisteredValidation();
+                setCheckPatientStatus('ℹ️ Not an existing patient — no matching record found in Google Sheet for this Name & Phone Number.', 'not-found');
+                showToast('New Patient', 'No existing patient found in sheet matching this Name & Phone Number.', 'info');
+            }
+        } catch (err) {
+            setCheckPatientStatus('⚠️ Could not reach Google Sheet right now. Checked cached records instead.', 'warning');
+            showToast('Sheet Check Notice', 'Could not connect to Google Sheet. Please check internet connection.', 'error');
+        } finally {
+            if (checkPatientBtn) checkPatientBtn.disabled = false;
+            if (checkPatientLoader) checkPatientLoader.style.display = 'none';
+        }
+    }
+
+    if (checkPatientBtn) {
+        checkPatientBtn.addEventListener('click', handleCheckPatientClick);
+    }
+
     async function checkAndFillExistingOpNumber() {
         if (!phoneInput || !opNumberInput) return;
-        const nameVal = fullNameInput ? fullNameInput.value.trim().toLowerCase().replace(/\s+/g, ' ') : '';
+        const nameVal = normalizePersonName(fullNameInput ? fullNameInput.value : '');
         const phoneVal = phoneInput.value.trim();
-        const phoneDigits = C.digitsOnly(phoneVal);
         const phone10 = C.last10Digits(phoneVal);
 
         if (phone10.length < 10 && nameVal.length < 2 && !opNumberInput.value) {
             clearAlreadyRegisteredValidation();
             return;
         }
-
-        const matchPatient = (list) => {
-            if (!Array.isArray(list)) return null;
-            return list.find(p => {
-                const c10 = C.last10Digits(p.phone);
-                const cName = (p.fullName || p.patientName || p.name || '').toString().trim().toLowerCase().replace(/\s+/g, ' ');
-                const cOp = (p.opNumber || '').toString().trim();
-
-                if (phone10.length >= 10 && c10.length >= 10 && phone10 === c10) {
-                    if (nameVal.length >= 2) {
-                        return cName === nameVal || cName.includes(nameVal) || nameVal.includes(cName);
-                    }
-                    return true;
-                }
-                if (opNumberInput.value && cOp && cOp.toLowerCase() === opNumberInput.value.trim().toLowerCase()) {
-                    return true;
-                }
-                if (nameVal.length >= 3 && cName === nameVal && phoneDigits.length >= 6 && C.digitsOnly(p.phone).includes(phoneDigits)) {
-                    return true;
-                }
-                return false;
-            });
-        };
-
-        const cachedList = C.readJsonStorage(C.STORAGE_KEYS.patients, []);
-        const localMatch = matchPatient(cachedList) || matchPatient(cachedDirectoryPatients);
-        if (localMatch && localMatch.opNumber) {
-            setAlreadyRegisteredValidation(localMatch.opNumber);
-            if (fullNameInput && !fullNameInput.value) fullNameInput.value = localMatch.fullName || localMatch.patientName || localMatch.name || '';
-            if (addressInput && !addressInput.value && (localMatch.address || localMatch.email)) addressInput.value = localMatch.address || localMatch.email;
-            const extractedAge = C.extractAgeFromDob(localMatch.dob, localMatch.age);
-            if (ageInput && !ageInput.value && extractedAge) ageInput.value = extractedAge;
-            if (genderSelect && !genderSelect.value && localMatch.gender) genderSelect.value = localMatch.gender;
-            return;
-        }
-
-        if (isOpLookupInProgress || phone10.length < 10) return;
+        if (isOpLookupInProgress) return;
         isOpLookupInProgress = true;
         try {
-            const res = await C.fetchWithTimeout(`${SCRIPT_URL}?action=search&query=${encodeURIComponent(phoneDigits)}`, {}, 8000);
-            const json = await res.json();
-            if (json && json.status === 'success' && Array.isArray(json.data) && json.data.length > 0) {
-                const match = matchPatient(json.data);
-                if (match) {
-                    if (match.opNumber) setAlreadyRegisteredValidation(match.opNumber);
-                    if (fullNameInput && !fullNameInput.value) fullNameInput.value = match.fullName || match.patientName || match.name || '';
-                    if (addressInput && !addressInput.value && (match.address || match.email)) addressInput.value = match.address || match.email;
-                    const extractedAge = C.extractAgeFromDob(match.dob, match.age);
-                    if (ageInput && !ageInput.value && extractedAge) ageInput.value = extractedAge;
-                    if (genderSelect && !genderSelect.value && match.gender) genderSelect.value = match.gender;
-                    C.upsertLocalPatient(match);
-                    if (match.opNumber) {
-                        showToast('Already Registered Patient', `Recognized patient! Preserving OP: ${match.opNumber}`, 'info');
-                    }
-                    return;
+            const match = await lookupPatientFromSheet(fullNameInput ? fullNameInput.value : '', phoneVal, opNumberInput.value, {
+                requireNameAndPhone: false,
+                forceCloud: false
+            });
+            if (match) {
+                const hadOp = Boolean(opNumberInput.value);
+                applyMatchedPatientFields(match, { overwrite: false });
+                if (match.opNumber && !hadOp) {
+                    showToast('Already Registered Patient', `Recognized patient! Preserving OP: ${match.opNumber}`, 'info');
                 }
+                return;
             }
         } catch (_) {} finally {
             isOpLookupInProgress = false;
@@ -651,6 +824,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (chargeOptionSelect) chargeOptionSelect.value = '';
         if (registrationDateInput) registrationDateInput.value = C.localDateYmd();
         clearAlreadyRegisteredValidation();
+        setCheckPatientStatus('');
         setRegistrationMode('new');
     }
 
@@ -731,18 +905,18 @@ document.addEventListener('DOMContentLoaded', () => {
             : (complaintVal || selectedTreatment || '');
 
         // Billing fields
-        data.consultationCharge = parseFloat(data.consultationCharge) || 0;
-        data.treatmentCharge = parseFloat(treatmentChargeInput ? treatmentChargeInput.value : data.treatmentCharge) || 0;
-        data.treatmentNos = parseInt(treatmentNosInput ? treatmentNosInput.value : 1, 10) || 1;
+        data.consultationCharge = C.roundMoney(Math.max(0, parseFloat(data.consultationCharge) || 0));
+        data.treatmentCharge = C.roundMoney(Math.max(0, parseFloat(treatmentChargeInput ? treatmentChargeInput.value : data.treatmentCharge) || 0));
+        data.treatmentNos = Math.max(1, parseInt(treatmentNosInput ? treatmentNosInput.value : 1, 10) || 1);
         data.treatmentRate = data.treatmentNos > 0 && data.treatmentCharge > 0
-            ? (data.treatmentCharge / data.treatmentNos)
+            ? C.roundMoney(data.treatmentCharge / data.treatmentNos)
             : data.treatmentCharge;
-        data.xrayCharge = parseFloat(data.xrayCharge) || 0;
-        data.pharmacyCharge = parseFloat(data.pharmacyCharge) || 0;
+        data.xrayCharge = C.roundMoney(Math.max(0, parseFloat(data.xrayCharge) || 0));
+        data.pharmacyCharge = C.roundMoney(Math.max(0, parseFloat(data.pharmacyCharge) || 0));
         data.customCharges = getCustomChargesData();
-        const customTotal = data.customCharges.reduce((sum, item) => sum + (parseFloat(item.amount) || 0), 0);
-        const calcTotal = data.consultationCharge + data.treatmentCharge + data.xrayCharge + data.pharmacyCharge + customTotal;
-        data.totalAmount = parseFloat(data.totalAmount) || calcTotal;
+        const customTotal = C.roundMoney(data.customCharges.reduce((sum, item) => sum + Math.max(0, parseFloat(item.amount) || 0), 0));
+        const calcTotal = C.roundMoney(data.consultationCharge + data.treatmentCharge + data.xrayCharge + data.pharmacyCharge + customTotal);
+        data.totalAmount = calcTotal;
 
         let doc = C.cleanDoctor(data.doctorConsulted || '');
         if (!doc && doctorSelect && doctorSelect.value && doctorSelect.value !== 'Other') {

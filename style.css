@@ -4168,8 +4168,10 @@ body {
 
     .app-main-content {
         margin-left: 0;
-        max-width: 100vw;
-        padding: 5.5rem 1rem 2rem 1rem;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        padding: 5.25rem 1rem 2rem 1rem;
     }
 }
 
@@ -5698,4 +5700,561 @@ body {
 .sync-status-pill.local {
     background: #fef3c7;
     color: #92400e;
+}
+
+/* ==========================================================================
+   CHECK THE PATIENT BUTTON & TOTAL SUMMARY BANNER
+   ========================================================================== */
+
+.check-patient-row {
+    gap: 0.65rem;
+}
+
+.check-patient-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    flex-wrap: wrap;
+    background: linear-gradient(135deg, #f0fdfa 0%, #eff6ff 100%);
+    border: 1.5px solid rgba(13, 148, 136, 0.28);
+    border-radius: 14px;
+    padding: 0.8rem 1rem;
+}
+
+.check-patient-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%);
+    color: #ffffff;
+    border: none;
+    border-radius: 10px;
+    padding: 0.72rem 1.35rem;
+    font-family: inherit;
+    font-size: 0.94rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(13, 148, 136, 0.25);
+    transition: all 0.2s ease;
+    white-space: nowrap;
+}
+
+.check-patient-btn:hover:not(:disabled) {
+    background: linear-gradient(135deg, #0f766e 0%, #115e59 100%);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(13, 148, 136, 0.35);
+}
+
+.check-patient-btn:disabled {
+    opacity: 0.72;
+    cursor: wait;
+    transform: none;
+}
+
+.check-patient-btn .loader-small {
+    width: 16px;
+    height: 16px;
+    border-width: 2.5px;
+}
+
+.check-patient-hint {
+    flex: 1;
+    min-width: 200px;
+    font-size: 0.84rem;
+    color: #334155;
+    font-weight: 500;
+    line-height: 1.4;
+}
+
+.check-patient-status {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.7rem 1rem;
+    border-radius: 10px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    line-height: 1.4;
+    animation: fadeIn 0.25s ease;
+}
+
+.check-patient-status.loading {
+    background: #eff6ff;
+    color: #1e40af;
+    border: 1px solid #bfdbfe;
+}
+
+.check-patient-status.found {
+    background: #ecfdf5;
+    color: #065f46;
+    border: 1.5px solid #10b981;
+}
+
+.check-patient-status.not-found {
+    background: #f8fafc;
+    color: #334155;
+    border: 1.5px solid #cbd5e1;
+}
+
+.check-patient-status.warning {
+    background: #fffbeb;
+    color: #92400e;
+    border: 1.5px solid #f59e0b;
+}
+
+.total-summary-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+    background: linear-gradient(135deg, #0f766e 0%, #0d9488 60%, #1e3a8a 100%);
+    color: #ffffff;
+    padding: 1.05rem 1.4rem;
+    border-radius: 14px;
+    box-shadow: 0 8px 20px rgba(13, 148, 136, 0.25);
+}
+
+.total-summary-banner .total-label {
+    font-size: 0.95rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    opacity: 0.95;
+}
+
+.total-summary-banner .total-amount-val {
+    font-size: 1.65rem;
+    font-weight: 800;
+    letter-spacing: -0.3px;
+}
+
+.total-summary-banner .total-amount-val::before {
+    content: '₹';
+    margin-right: 4px;
+}
+
+/* ==========================================================================
+   UNIVERSAL RESPONSIVE SUPPORT (MOBILE, TABLET & ALL SCREEN SIZES)
+   ========================================================================== */
+
+html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+}
+
+.app-main-content,
+.container,
+.glass-panel,
+.form-section,
+.card {
+    min-width: 0;
+}
+
+.patients-grid,
+.invoices-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 275px), 1fr));
+}
+
+.revenue-metrics-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+
+.category-revenue-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+}
+
+.payment-modes-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+}
+
+@media (max-width: 1024px) {
+    .app-main-content {
+        padding: 1.6rem 1.4rem;
+    }
+
+    .glass-panel {
+        padding: 1.8rem 1.5rem;
+    }
+}
+
+@media (max-width: 992px) {
+    .app-main-content {
+        padding: 5.1rem 1rem 2rem 1rem;
+    }
+
+    .clinic-brand-headings h1 {
+        font-size: clamp(1.35rem, 4.5vw, 1.95rem);
+        line-height: 1.2;
+    }
+
+    .clinic-brand-headings p {
+        font-size: 0.92rem;
+    }
+}
+
+@media (max-width: 768px) {
+    .header {
+        margin-bottom: 1.25rem;
+    }
+
+    .clinic-brand-hero {
+        gap: 0.85rem;
+        justify-content: flex-start;
+        text-align: left;
+    }
+
+    .clinic-main-logo {
+        height: 46px;
+        max-width: 120px;
+    }
+
+    .glass-panel {
+        padding: 1.35rem 1rem;
+        border-radius: 18px;
+    }
+
+    .form-section {
+        margin-bottom: 1.8rem;
+    }
+
+    .form-section h2 {
+        font-size: 1.12rem;
+        margin-bottom: 1.1rem;
+        padding-bottom: 0.6rem;
+    }
+
+    .input-grid {
+        grid-template-columns: 1fr;
+        gap: 1rem;
+    }
+
+    .input-group input,
+    .input-group select,
+    .input-group textarea {
+        font-size: 16px; /* Prevents iOS Safari auto-zoom on focus */
+    }
+
+    .reg-mode-toggle {
+        padding: 4px;
+    }
+
+    .reg-mode-btn {
+        padding: 0.65rem 0.6rem;
+        font-size: 0.86rem;
+    }
+
+    .revisit-picker-bar {
+        flex-direction: column;
+        align-items: stretch;
+        padding: 0.85rem;
+    }
+
+    .btn-open-revisit-picker {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .check-patient-bar {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.6rem;
+        padding: 0.75rem;
+    }
+
+    .check-patient-btn {
+        width: 100%;
+    }
+
+    .check-patient-hint {
+        min-width: 0;
+        font-size: 0.8rem;
+        text-align: center;
+    }
+
+    .charge-select-row {
+        flex-direction: column;
+        align-items: stretch !important;
+    }
+
+    .charge-select-row .charge-select-field {
+        width: 100%;
+    }
+
+    .charge-select-row #applyChargeOptionBtn {
+        width: 100%;
+        padding: 0.72rem 1rem !important;
+        text-align: center;
+    }
+
+    .custom-charge-row {
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 10px;
+    }
+
+    .custom-charge-row .charge-title-input {
+        flex: 1 1 100%;
+        width: 100%;
+    }
+
+    .custom-charge-row .charge-amt-input {
+        flex: 1 1 auto;
+        min-width: 0;
+        max-width: none;
+    }
+
+    .submit-btn {
+        width: 100%;
+        padding: 0.95rem 1.5rem;
+        font-size: 1rem;
+    }
+
+    .success-banner-card {
+        padding: 1.15rem;
+    }
+
+    .success-actions-row {
+        flex-direction: column;
+    }
+
+    .success-btn {
+        width: 100%;
+        justify-content: center;
+    }
+
+    /* Modals & Invoice Receipt on Tablet/Mobile */
+    .invoice-modal-overlay {
+        padding: 0.65rem;
+    }
+
+    .invoice-modal {
+        max-height: 94vh;
+        border-radius: 16px;
+    }
+
+    .modal-header-bar {
+        padding: 0.95rem 1.1rem;
+    }
+
+    .invoice-paper {
+        padding: 0.9rem;
+    }
+
+    .ref-inv-wrapper {
+        padding: 0.85rem 0.75rem;
+    }
+
+    .ref-inv-clinic-title {
+        font-size: 1.05rem;
+    }
+
+    .ref-inv-clinic-addr,
+    .ref-inv-clinic-phone {
+        font-size: 0.76rem;
+    }
+
+    .ref-inv-logo {
+        max-height: 52px;
+        max-width: 78px;
+    }
+
+    .ref-inv-meta-row {
+        flex-direction: column;
+        gap: 0.65rem;
+        font-size: 0.84rem;
+    }
+
+    .ref-inv-meta-right {
+        align-items: flex-start;
+    }
+
+    .ref-inv-table th,
+    .ref-inv-table td {
+        padding: 5px 6px;
+        font-size: 0.8rem;
+    }
+
+    .ref-inv-table tbody tr.spacer-row td {
+        height: 80px;
+    }
+
+    .ref-inv-footer {
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 0.75rem;
+        margin-top: 1.2rem;
+    }
+
+    .ref-inv-footer-seal {
+        width: auto;
+    }
+
+    .ref-inv-hosp-seal {
+        max-height: 66px;
+        max-width: 95px;
+    }
+
+    .ref-inv-footer-company {
+        order: 3;
+        flex: 1 1 100%;
+        padding-bottom: 0;
+        font-size: 0.7rem;
+    }
+
+    .ref-inv-footer-sign {
+        width: auto;
+    }
+
+    .modal-footer-actions {
+        flex-wrap: wrap;
+        justify-content: stretch;
+        gap: 0.55rem;
+        padding: 0.9rem 1rem;
+    }
+
+    .modal-footer-actions > button {
+        flex: 1 1 calc(50% - 0.3rem);
+        justify-content: center;
+        padding: 0.65rem 0.75rem;
+        font-size: 0.85rem;
+    }
+
+    .modal-form-grid,
+    .patient-modal-info-grid,
+    .inv-patient-card {
+        grid-template-columns: 1fr;
+    }
+
+    /* Search, Patients, Appointments & Accounts Pages on Mobile */
+    .patient-search-bar-row {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .patient-search-input-box {
+        min-width: 0;
+        width: 100%;
+    }
+
+    .patient-sync-btn {
+        width: 100%;
+    }
+
+    .accounts-header-card {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .period-pill-group {
+        display: flex;
+        flex-wrap: wrap;
+        width: 100%;
+    }
+
+    .period-pill-btn {
+        flex: 1 1 auto;
+        text-align: center;
+        padding: 0.5rem 0.65rem;
+        font-size: 0.82rem;
+    }
+
+    .ledger-card {
+        padding: 1rem;
+    }
+
+    .ledger-search-box {
+        min-width: 0;
+        width: 100%;
+    }
+
+    .ledger-btn-group {
+        width: 100%;
+        flex-wrap: wrap;
+    }
+
+    .ledger-btn-group .btn-report-action {
+        flex: 1;
+        justify-content: center;
+    }
+
+    .apt-tabs-bar {
+        padding-bottom: 0.75rem;
+        margin-bottom: 1.2rem;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .apt-tab-btn {
+        padding: 0.55rem 0.9rem;
+        font-size: 0.86rem;
+    }
+
+    .toast-container {
+        top: 68px;
+        right: 12px;
+        left: 12px;
+        width: auto;
+        max-width: none;
+    }
+}
+
+@media (max-width: 480px) {
+    .app-main-content {
+        padding: 4.85rem 0.65rem 1.5rem 0.65rem;
+    }
+
+    .glass-panel {
+        padding: 1rem 0.85rem;
+        border-radius: 14px;
+    }
+
+    .mobile-brand-title span {
+        font-size: 0.88rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 145px;
+    }
+
+    .clinic-pill-badge {
+        font-size: 0.7rem;
+        padding: 0.25rem 0.7rem;
+    }
+
+    .total-summary-banner {
+        padding: 0.85rem 1rem;
+    }
+
+    .total-summary-banner .total-amount-val {
+        font-size: 1.38rem;
+    }
+
+    .modal-footer-actions > button {
+        flex: 1 1 100%;
+    }
+
+    .ref-inv-table th,
+    .ref-inv-table td {
+        padding: 4px 3px;
+        font-size: 0.72rem;
+    }
+
+    .patient-card {
+        padding: 1rem;
+    }
+
+    .patient-card-actions {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .patient-card-sub-actions {
+        justify-content: stretch;
+    }
+
+    .patient-card-sub-actions .mini-btn {
+        flex: 1;
+        justify-content: center;
+    }
 }

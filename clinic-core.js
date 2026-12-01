@@ -7,7 +7,7 @@
 
     const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyC1zFwfNFa8w-wLJGdEE9ladkNL2rZk-gIfx68CX76upxyQrI1Lar8Tb6BGEvLX4q0/exec';
     const SPREADSHEET_ID = '1MuzymftW2wzDV5C-ljLKXHo_NyqK6Xxp-PlI7pqbhls';
-    const PATIENTS_CSV_URL = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv`;
+    const PATIENTS_CSV_URL = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&sheet=Patients`;
     const APPOINTMENTS_CSV_URL = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&sheet=Appointments`;
     const INVOICES_CSV_URL = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&sheet=Invoices`;
 
@@ -121,6 +121,11 @@
         const cleaned = String(val).replace(/[^0-9.\-]/g, '');
         const n = parseFloat(cleaned);
         return isFinite(n) ? n : 0;
+    }
+
+    function roundMoney(val) {
+        const n = parseNum(val);
+        return Math.round((n + Number.EPSILON) * 100) / 100;
     }
 
     function cleanDoctor(name) {
@@ -260,28 +265,55 @@
     // --- CSV Helpers ---
     function parseCsv(csvText) {
         const rows = [];
-        const lines = String(csvText || '').split(/\r?\n/);
-        for (const line of lines) {
-            if (!line.trim()) continue;
-            const row = [];
-            const regex = /(?:^|,)(?:"([^"]*(?:""[^"]*)*)"|([^",]*))/g;
-            let m;
-            while ((m = regex.exec(line)) !== null) {
-                let cell = m[1] !== undefined ? m[1] : (m[2] || '');
-                cell = cell.replace(/""/g, '"').trim();
-                row.push(cell);
+        const text = String(csvText || '');
+        let row = [];
+        let cell = '';
+        let inQuotes = false;
+
+        for (let i = 0; i < text.length; i++) {
+            const ch = text[i];
+            if (inQuotes) {
+                if (ch === '"') {
+                    if (i + 1 < text.length && text[i + 1] === '"') {
+                        cell += '"';
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    cell += ch;
+                }
+            } else if (ch === '"') {
+                inQuotes = true;
+            } else if (ch === ',') {
+                row.push(cell.trim());
+                cell = '';
+            } else if (ch === '\r' || ch === '\n') {
+                if (ch === '\r' && i + 1 < text.length && text[i + 1] === '\n') i++;
+                row.push(cell.trim());
+                if (row.some(c => c !== '')) rows.push(row);
+                row = [];
+                cell = '';
+            } else {
+                cell += ch;
             }
-            if (row.length > 0) rows.push(row);
+        }
+        if (cell.length > 0 || row.length > 0) {
+            row.push(cell.trim());
+            if (row.some(c => c !== '')) rows.push(row);
         }
         return rows;
     }
 
     function findCol(headers, patterns, fallback = -1, excludes = []) {
-        for (let i = 0; i < headers.length; i++) {
-            const h = String(headers[i] || '').toLowerCase().trim();
-            if (excludes.some(ex => h.includes(ex.toLowerCase()))) continue;
-            for (const p of patterns) {
-                if (h.includes(p.toLowerCase())) return i;
+        const normHeaders = headers.map(h => String(h || '').toLowerCase().trim());
+        const normExcludes = excludes.map(ex => ex.toLowerCase());
+        for (const p of patterns) {
+            const pat = p.toLowerCase();
+            for (let i = 0; i < normHeaders.length; i++) {
+                const h = normHeaders[i];
+                if (!h || normExcludes.some(ex => h.includes(ex))) continue;
+                if (h.includes(pat)) return i;
             }
         }
         return fallback;
@@ -313,7 +345,9 @@
         if (!a || !b) return false;
         const aOp = String(a.opNumber || '').trim().toLowerCase();
         const bOp = String(b.opNumber || '').trim().toLowerCase();
-        if (aOp && bOp && aOp === bOp) return true;
+        if (aOp && bOp) {
+            return aOp === bOp;
+        }
 
         const a10 = last10Digits(a.phone);
         const b10 = last10Digits(b.phone);
@@ -332,22 +366,23 @@
         if (!inv) return null;
         const p = fallbackPatient || {};
         const customCharges = parseCustomCharges(inv.customCharges);
-        const customSum = customCharges.reduce((s, c) => s + parseNum(c.amount), 0);
-        const consult = parseNum(inv.consultationCharge);
-        const xray = parseNum(inv.xrayCharge);
-        const pharm = parseNum(inv.pharmacyCharge);
-        let tCharge = parseNum(inv.treatmentCharge);
-        const otherSum = consult + xray + pharm + customSum;
-        const total = parseNum(inv.totalAmount) || (otherSum + tCharge);
+        const customSum = roundMoney(customCharges.reduce((s, c) => s + Math.max(0, parseNum(c.amount)), 0));
+        const consult = roundMoney(Math.max(0, parseNum(inv.consultationCharge)));
+        const xray = roundMoney(Math.max(0, parseNum(inv.xrayCharge)));
+        const pharm = roundMoney(Math.max(0, parseNum(inv.pharmacyCharge)));
+        let tCharge = roundMoney(Math.max(0, parseNum(inv.treatmentCharge)));
+        const otherSum = roundMoney(consult + xray + pharm + customSum);
+        const rawTotal = roundMoney(Math.max(0, parseNum(inv.totalAmount)));
+        const total = rawTotal > 0 ? rawTotal : roundMoney(otherSum + tCharge);
 
         if (otherSum >= total) {
             tCharge = 0;
         } else {
-            tCharge = total - otherSum;
+            tCharge = roundMoney(total - otherSum);
         }
 
-        const nos = parseInt(inv.treatmentNos || inv.nos, 10) || 1;
-        const rate = parseNum(inv.treatmentRate || inv.rate) || (nos > 0 && tCharge > 0 ? tCharge / nos : tCharge);
+        const nos = Math.max(1, parseInt(inv.treatmentNos || inv.nos, 10) || 1);
+        const rate = roundMoney(parseNum(inv.treatmentRate || inv.rate) || (nos > 0 && tCharge > 0 ? tCharge / nos : tCharge));
         const rawDate = inv.date || inv.timestamp || p.latestVisit || localDateYmd();
         const dateYmd = normalizeYmd(rawDate) || String(rawDate).split(' ')[0];
         const doc = cleanDoctor(inv.doctorConsulted || inv.doctor || p.doctorConsulted || p.doctor) || 'Dr. Jeswin Jose BDS';
@@ -668,11 +703,15 @@
                 return l.includes('time') || l.includes('name') || l.includes('phone') || l.includes('op');
             });
 
-            const colTime = findCol(headers, ['timestamp', 'time', 'date'], 0);
-            const colOp = findCol(headers, ['op number', 'op no', 'opnum', 'op#', 'op', 'patient id'], -1);
+            const colTime = findCol(headers, ['timestamp', 'time', 'date'], 0, ['last visit', 'lastvisit']);
+            let colOp = findCol(headers, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], -1, ['option', 'copy']);
+            if (colOp === -1) {
+                colOp = headers.findIndex(h => String(h || '').toLowerCase().trim() === 'id');
+            }
             const colName = findCol(headers, ['full name', 'patient name', 'name'], 1, ['doctor', 'dentist']);
             const colPhone = findCol(headers, ['phone', 'mobile', 'contact'], 2);
-            const colEmail = findCol(headers, ['email', 'mail', 'address'], 3);
+            const colAddress = findCol(headers, ['address', 'place', 'location', 'city'], -1);
+            const colEmail = findCol(headers, ['email', 'mail'], 3);
             const colDob = findCol(headers, ['dob', 'birth', 'age'], 4);
             const colGender = findCol(headers, ['gender', 'sex'], 5);
             const colMed = findCol(headers, ['medical'], 6);
@@ -685,7 +724,7 @@
             const colXray = findCol(headers, ['xray', 'x-ray'], 11);
             const colPharm = findCol(headers, ['pharm', 'medicin'], 12);
             const colCustom = findCol(headers, ['custom charges', 'custom', 'extra'], -1);
-            const colTotal = findCol(headers, ['total', 'amount'], 13);
+            const colTotal = findCol(headers, ['total amount', 'total', 'amount'], 13);
             const colPay = findCol(headers, ['payment', 'mode'], 14);
             const colInv = findCol(headers, ['invoice'], 15, ['drive', 'url']);
             const colDrive = findCol(headers, ['drive', 'url', 'link'], 16);
@@ -703,22 +742,25 @@
                 if (isDummyPatient(name, phone, rawOp)) continue;
 
                 const email = safeCell(r, colEmail);
+                const addrRaw = colAddress >= 0 ? safeCell(r, colAddress) : '';
+                const resolvedAddr = addrRaw || email;
                 const dob = safeCell(r, colDob);
-                const gender = safeCell(r, colGender) || 'Male';
+                const extractedAge = extractAgeFromDob(dob, '');
+                const gender = safeCell(r, colGender) || '';
                 const doctor = cleanDoctor(safeCell(r, colDoctor)) || 'Dr. Jeswin Jose BDS';
                 const medHistory = safeCell(r, colMed);
                 const disease = safeCell(r, colDisease);
                 const treatVal = colTreatment >= 0 ? safeCell(r, colTreatment) : disease;
-                const cCharge = parseNum(safeCell(r, colConsult));
-                const xCharge = parseNum(safeCell(r, colXray));
-                const pCharge = parseNum(safeCell(r, colPharm));
+                const cCharge = roundMoney(Math.max(0, parseNum(safeCell(r, colConsult))));
+                const xCharge = roundMoney(Math.max(0, parseNum(safeCell(r, colXray))));
+                const pCharge = roundMoney(Math.max(0, parseNum(safeCell(r, colPharm))));
                 const customs = colCustom >= 0 ? parseCustomCharges(safeCell(r, colCustom)) : [];
-                const custSum = customs.reduce((s, c) => s + c.amount, 0);
-                let tCharge = colTreatmentCharge >= 0 ? parseNum(safeCell(r, colTreatmentCharge)) : 0;
-                const known = cCharge + xCharge + pCharge + custSum;
-                const totalAmt = parseNum(safeCell(r, colTotal)) || (known + tCharge);
+                const custSum = roundMoney(customs.reduce((s, c) => s + Math.max(0, c.amount), 0));
+                let tCharge = colTreatmentCharge >= 0 ? roundMoney(Math.max(0, parseNum(safeCell(r, colTreatmentCharge)))) : 0;
+                const known = roundMoney(cCharge + xCharge + pCharge + custSum);
+                const totalAmt = roundMoney(Math.max(0, parseNum(safeCell(r, colTotal)))) || roundMoney(known + tCharge);
                 if (known >= totalAmt) tCharge = 0;
-                else tCharge = totalAmt - known;
+                else tCharge = roundMoney(totalAmt - known);
 
                 const invNo = safeCell(r, colInv) || 'INV-SHEET';
                 const driveUrl = safeCell(r, colDrive);
@@ -729,12 +771,12 @@
                     date: normalizeYmd(ts) || normalizeYmd(safeCell(r, colLastVisit)) || '',
                     fullName: name,
                     phone: phone,
-                    email: email,
-                    address: email,
+                    email: email || resolvedAddr,
+                    address: resolvedAddr,
                     dob: dob,
-                    age: extractAgeFromDob(dob, ''),
+                    age: extractedAge,
                     opNumber: rawOp,
-                    gender: gender,
+                    gender: gender || 'Male',
                     doctorConsulted: doctor,
                     medicalHistory: medHistory,
                     diseaseHistory: disease,
@@ -754,21 +796,30 @@
 
                 const existing = patients.find(p => samePatientIdentity(p, { fullName: name, phone, opNumber: rawOp }));
                 if (existing) {
-                    if (!existing.opNumber && rawOp) existing.opNumber = rawOp;
+                    const isNewer = Boolean(ts && (!existing.latestVisit || ts >= existing.latestVisit));
+                    if (rawOp && (!existing.opNumber || isNewer)) existing.opNumber = rawOp;
+                    if (resolvedAddr && (!existing.address || isNewer)) existing.address = resolvedAddr;
+                    if (email && (!existing.email || isNewer)) existing.email = email;
+                    if (dob && (!existing.dob || isNewer)) existing.dob = dob;
+                    if (extractedAge && (!existing.age || isNewer)) existing.age = extractedAge;
+                    if (gender && (!existing.gender || existing.gender === 'Not Specified' || isNewer)) existing.gender = gender;
+                    if (medHistory && (!existing.medicalHistory || isNewer)) existing.medicalHistory = medHistory;
+                    if (disease && (!existing.diseaseHistory || isNewer)) existing.diseaseHistory = disease;
+                    if (doctor && (!existing.doctorConsulted || isNewer)) existing.doctorConsulted = doctor;
                     existing.visits.push(visitObj);
                     existing.visitsCount = existing.visits.length;
-                    existing.totalBilled += totalAmt;
-                    if (ts && (!existing.latestVisit || ts > existing.latestVisit)) existing.latestVisit = ts;
+                    existing.totalBilled = roundMoney(existing.totalBilled + totalAmt);
+                    if (isNewer) existing.latestVisit = ts;
                 } else {
                     patients.push({
                         fullName: name,
                         phone: phone,
-                        email: email,
-                        address: email,
+                        email: email || resolvedAddr,
+                        address: resolvedAddr,
                         dob: dob,
-                        age: extractAgeFromDob(dob, ''),
+                        age: extractedAge,
                         opNumber: rawOp,
-                        gender: gender,
+                        gender: gender || 'Male',
                         doctorConsulted: doctor,
                         medicalHistory: medHistory,
                         diseaseHistory: disease,
@@ -872,14 +923,18 @@
                 };
                 patients.push(target);
             } else {
-                if (!target.opNumber && opNo) target.opNumber = opNo;
-                if (!target.address && (src.address || src.email)) target.address = src.address || src.email;
-                if (!target.email && (src.email || src.address)) target.email = src.email || src.address;
-                if (!target.dob && src.dob) target.dob = src.dob;
-                if (!target.age) target.age = extractAgeFromDob(src.dob, src.age);
-                if ((!target.gender || target.gender === 'Not Specified') && src.gender) target.gender = src.gender;
-                if (!target.medicalHistory && src.medicalHistory) target.medicalHistory = src.medicalHistory;
-                if (!target.diseaseHistory && src.diseaseHistory) target.diseaseHistory = src.diseaseHistory;
+                const srcIsNewer = Boolean(src.latestVisit && (!target.latestVisit || src.latestVisit >= target.latestVisit));
+                if (opNo && (!target.opNumber || srcIsNewer)) target.opNumber = opNo;
+                if ((src.address || src.email) && (!target.address || srcIsNewer)) target.address = src.address || src.email;
+                if ((src.email || src.address) && (!target.email || srcIsNewer)) target.email = src.email || src.address;
+                if (src.dob && (!target.dob || srcIsNewer)) target.dob = src.dob;
+                const srcAge = extractAgeFromDob(src.dob, src.age);
+                if (srcAge && (!target.age || srcIsNewer)) target.age = srcAge;
+                if (src.gender && (!target.gender || target.gender === 'Not Specified' || srcIsNewer)) target.gender = src.gender;
+                if (src.medicalHistory && (!target.medicalHistory || srcIsNewer)) target.medicalHistory = src.medicalHistory;
+                if (src.diseaseHistory && (!target.diseaseHistory || srcIsNewer)) target.diseaseHistory = src.diseaseHistory;
+                const srcDoc = cleanDoctor(src.doctorConsulted || src.doctor);
+                if (srcDoc && (!target.doctorConsulted || srcIsNewer)) target.doctorConsulted = srcDoc;
                 if (src.latestVisit && (!target.latestVisit || src.latestVisit > target.latestVisit)) target.latestVisit = src.latestVisit;
             }
 
@@ -939,7 +994,7 @@
 
             const srcInvs = Array.isArray(src.invoices) ? src.invoices : [];
             srcInvs.forEach(inv => {
-                const nInv = normalizeInvoiceRecord(inv, target);
+                const nInv = normalizeInvoiceRecord(inv, { ...target, diseaseHistory: '' });
                 if (nInv && !isDummyInvoice(nInv.invoiceNo, nInv.fullName, nInv.phone)) {
                     rawInvoices.push(nInv);
                 }
@@ -954,7 +1009,7 @@
             const key = cleanInvKey(norm.invoiceNo);
             const existing = invoices.find(i => {
                 const ik = cleanInvKey(i.invoiceNo);
-                return key && ik && (ik === key || (ik.length > 6 && key.length > 6 && (ik.includes(key) || key.includes(ik))));
+                return key && ik && ik === key;
             });
 
             if (existing) {
@@ -988,7 +1043,7 @@
                 const vTot = parseNum(v.totalAmount);
                 let matchedInv = invoices.find(inv => {
                     const ik = cleanInvKey(inv.invoiceNo);
-                    if (vKey && vKey !== 'sheet' && ik) return ik === vKey || ik.includes(vKey) || vKey.includes(ik);
+                    if (vKey && vKey !== 'sheet' && ik) return ik === vKey;
                     return v.date && inv.date && v.date === inv.date && Math.abs(inv.totalAmount - vTot) < 0.5 && samePatientIdentity(p, inv);
                 });
 
@@ -997,7 +1052,7 @@
                     if (v.xrayCharge > 0 && matchedInv.xrayCharge <= 0) matchedInv.xrayCharge = v.xrayCharge;
                     if (v.pharmacyCharge > 0 && matchedInv.pharmacyCharge <= 0) matchedInv.pharmacyCharge = v.pharmacyCharge;
                     if (v.customCharges && v.customCharges.length > 0 && matchedInv.customCharges.length === 0) matchedInv.customCharges = v.customCharges;
-                    if (v.treatment && (!matchedInv.treatment || matchedInv.treatment === 'Dental Treatment & Procedure')) matchedInv.treatment = v.treatment;
+                    if (v.treatment && v.treatment !== 'Dental Treatment & Procedure') matchedInv.treatment = v.treatment;
                     if (p.opNumber && !matchedInv.opNumber) matchedInv.opNumber = p.opNumber;
                     if (p.address && !matchedInv.address) matchedInv.address = p.address;
                     if (v.driveFileUrl && !matchedInv.driveFileUrl) matchedInv.driveFileUrl = v.driveFileUrl;
@@ -1035,8 +1090,9 @@
             p.invoices.sort((a, b) => (b.date || b.invoiceNo || '').localeCompare(a.date || a.invoiceNo || ''));
             p.visits.sort((a, b) => (b.timestamp || b.date || '').localeCompare(a.timestamp || a.date || ''));
             p.visitsCount = p.visits.length || 1;
-            p.totalBilled = p.visits.reduce((s, v) => s + parseNum(v.totalAmount), 0) ||
-                p.invoices.reduce((s, i) => s + parseNum(i.totalAmount), 0);
+            const visitTotal = roundMoney(p.visits.reduce((s, v) => s + parseNum(v.totalAmount), 0));
+            const invTotal = roundMoney(p.invoices.reduce((s, i) => s + parseNum(i.totalAmount), 0));
+            p.totalBilled = Math.max(visitTotal, invTotal);
         });
 
         patients.sort((a, b) => (b.latestVisit || '').localeCompare(a.latestVisit || ''));
@@ -1150,23 +1206,24 @@
 
     // --- Invoice Line Item Builder (Exact match to Flutter InvoiceReceiptDialog.getInvoiceItemRows) ---
     function getInvoiceItemRows(inv) {
-        const cAmt = parseNum(inv.consultationCharge);
-        const tAmtInput = parseNum(inv.treatmentCharge);
-        const xAmt = parseNum(inv.xrayCharge);
-        const pAmt = parseNum(inv.pharmacyCharge);
+        const cAmt = roundMoney(Math.max(0, parseNum(inv.consultationCharge)));
+        const tAmtInput = roundMoney(Math.max(0, parseNum(inv.treatmentCharge)));
+        const xAmt = roundMoney(Math.max(0, parseNum(inv.xrayCharge)));
+        const pAmt = roundMoney(Math.max(0, parseNum(inv.pharmacyCharge)));
         const customs = parseCustomCharges(inv.customCharges);
-        const customsSum = customs.reduce((s, c) => s + c.amount, 0);
-        const otherChargesSum = cAmt + xAmt + pAmt + customsSum;
-        const total = parseNum(inv.totalAmount) || (otherChargesSum + tAmtInput);
+        const customsSum = roundMoney(customs.reduce((s, c) => s + Math.max(0, c.amount), 0));
+        const otherChargesSum = roundMoney(cAmt + xAmt + pAmt + customsSum);
+        const rawTotal = roundMoney(Math.max(0, parseNum(inv.totalAmount)));
+        const total = rawTotal > 0 ? rawTotal : roundMoney(otherChargesSum + tAmtInput);
 
         const treatDesc = (inv.treatment && String(inv.treatment).trim())
             ? String(inv.treatment).trim()
             : ((inv.notes && String(inv.notes).trim()) ? String(inv.notes).trim() : 'Dental Treatment & Procedure');
-        const nos = parseInt(inv.treatmentNos || inv.nos, 10) || 1;
+        const nos = Math.max(1, parseInt(inv.treatmentNos || inv.nos, 10) || 1);
 
         let tAmt = 0;
         if (total > otherChargesSum + 0.01) {
-            tAmt = total - otherChargesSum;
+            tAmt = roundMoney(total - otherChargesSum);
         } else if (tAmtInput > 0 && otherChargesSum === 0) {
             tAmt = total;
         } else if (tAmtInput > 0 && Math.abs(otherChargesSum + tAmtInput - total) < 0.01) {
@@ -1175,7 +1232,7 @@
 
         const rows = [];
         if (tAmt > 0) {
-            const rate = nos > 0 ? (tAmt / nos) : tAmt;
+            const rate = nos > 0 ? roundMoney(tAmt / nos) : tAmt;
             rows.push({ treatment: treatDesc, nos, rate, amount: tAmt });
         }
         if (cAmt > 0) {
@@ -1189,7 +1246,8 @@
         }
         customs.forEach(c => {
             if (c.amount > 0 || c.title) {
-                rows.push({ treatment: c.title || 'Extra Charge', nos: 1, rate: c.amount, amount: c.amount });
+                const amt = roundMoney(Math.max(0, c.amount));
+                rows.push({ treatment: c.title || 'Extra Charge', nos: 1, rate: amt, amount: amt });
             }
         });
 
@@ -1198,8 +1256,8 @@
         }
 
         // Exact sum guarantee
-        const currentSum = rows.reduce((s, r) => s + r.amount, 0);
-        const diff = total - currentSum;
+        const currentSum = roundMoney(rows.reduce((s, r) => s + r.amount, 0));
+        const diff = roundMoney(total - currentSum);
         if (Math.abs(diff) > 0.01) {
             const treatRow = rows.find(r =>
                 !r.treatment.includes('Examination') &&
@@ -1208,14 +1266,16 @@
                 !customs.some(c => c.title === r.treatment)
             );
             if (treatRow) {
-                treatRow.amount += diff;
+                treatRow.amount = roundMoney(treatRow.amount + diff);
                 if (treatRow.amount > 0) {
-                    treatRow.rate = treatRow.nos > 0 ? (treatRow.amount / treatRow.nos) : treatRow.amount;
+                    treatRow.rate = treatRow.nos > 0 ? roundMoney(treatRow.amount / treatRow.nos) : treatRow.amount;
                 } else {
                     rows.splice(rows.indexOf(treatRow), 1);
                 }
             } else if (diff > 0) {
                 rows.unshift({ treatment: treatDesc, nos: 1, rate: diff, amount: diff });
+            } else if (diff < 0) {
+                rows.push({ treatment: 'Discount / Adjustment', nos: 1, rate: diff, amount: diff });
             }
         }
 
@@ -1556,6 +1616,7 @@ Thank you for choosing Manjaly Dental Care!
         digitsOnly,
         last10Digits,
         parseNum,
+        roundMoney,
         cleanDoctor,
         cleanBillNo,
         cleanInvKey,

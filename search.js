@@ -729,9 +729,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const effectiveInvoices = pInvs.length > 0 ? pInvs : allMatchedInvoices;
 
         let totalBilledVal = 0;
-        if (visits.length > 0) {
+        if (visits.length > 0 && effectiveInvoices.length <= visits.length) {
             visits.forEach(v => { totalBilledVal += C.parseNum(v.totalAmount); });
-        } else {
+        } else if (effectiveInvoices.length > 0) {
             effectiveInvoices.forEach(i => { totalBilledVal += C.parseNum(i.totalAmount); });
         }
 
@@ -819,20 +819,32 @@ document.addEventListener('DOMContentLoaded', () => {
 
         visits.forEach((visit, index) => {
             const dateStr = formatDate(visit.timestamp || visit.date);
-            const consultation = C.parseNum(visit.consultationCharge);
-            const xray = C.parseNum(visit.xrayCharge);
-            const pharmacy = C.parseNum(visit.pharmacyCharge);
-            const total = C.parseNum(visit.totalAmount) || (consultation + xray + pharmacy);
-            const hasBilling = total > 0 || consultation > 0 || xray > 0 || pharmacy > 0;
+            const consultation = C.roundMoney(Math.max(0, C.parseNum(visit.consultationCharge)));
+            const xray = C.roundMoney(Math.max(0, C.parseNum(visit.xrayCharge)));
+            const pharmacy = C.roundMoney(Math.max(0, C.parseNum(visit.pharmacyCharge)));
+            const customs = C.parseCustomCharges(visit.customCharges);
+            const customSum = C.roundMoney(customs.reduce((s, c) => s + Math.max(0, c.amount), 0));
+            const otherSum = C.roundMoney(consultation + xray + pharmacy + customSum);
+            const rawTotal = C.roundMoney(Math.max(0, C.parseNum(visit.totalAmount)));
+            let treatmentAmt = C.roundMoney(Math.max(0, C.parseNum(visit.treatmentCharge)));
+            if (rawTotal > otherSum + 0.01) {
+                treatmentAmt = C.roundMoney(rawTotal - otherSum);
+            } else if (otherSum >= rawTotal && rawTotal > 0) {
+                treatmentAmt = 0;
+            }
+            const total = rawTotal > 0 ? rawTotal : C.roundMoney(otherSum + treatmentAmt);
+            const hasBilling = total > 0 || consultation > 0 || xray > 0 || pharmacy > 0 || treatmentAmt > 0 || customSum > 0;
 
             const timelineItem = document.createElement('div');
             timelineItem.className = 'timeline-item';
             const billingHtml = hasBilling ? `
                 <div class="timeline-billing">
                     <div class="billing-breakdown">
+                        ${treatmentAmt > 0 ? `<span class="billing-item-badge">Treatment: ₹${treatmentAmt.toFixed(2)}</span>` : ''}
                         <span class="billing-item-badge">Consultation: ₹${consultation.toFixed(2)}</span>
                         <span class="billing-item-badge">X-Ray: ₹${xray.toFixed(2)}</span>
                         <span class="billing-item-badge">Pharmacy: ₹${pharmacy.toFixed(2)}</span>
+                        ${customSum > 0 ? `<span class="billing-item-badge">Extra: ₹${customSum.toFixed(2)}</span>` : ''}
                         <span class="billing-total-badge">Total: ₹${total.toFixed(2)}</span>
                     </div>
                     <div class="invoice-btn-group">
@@ -1163,17 +1175,17 @@ document.addEventListener('DOMContentLoaded', () => {
     if (cancelCreateInvBtn) cancelCreateInvBtn.addEventListener('click', closeCreateInvoiceModal);
 
     function calculateCreateInvTotal() {
-        const t = parseFloat(createInvTreatmentCharge?.value || 0) || 0;
-        const c = parseFloat(createInvConsultation?.value || 0) || 0;
-        const x = parseFloat(createInvXray?.value || 0) || 0;
-        const p = parseFloat(createInvPharmacy?.value || 0) || 0;
+        const t = Math.max(0, parseFloat(createInvTreatmentCharge?.value || 0) || 0);
+        const c = Math.max(0, parseFloat(createInvConsultation?.value || 0) || 0);
+        const x = Math.max(0, parseFloat(createInvXray?.value || 0) || 0);
+        const p = Math.max(0, parseFloat(createInvPharmacy?.value || 0) || 0);
         let customs = 0;
         if (createInvCustomChargesList) {
             createInvCustomChargesList.querySelectorAll('.charge-amt-input').forEach(inp => {
-                customs += (parseFloat(inp.value) || 0);
+                customs += Math.max(0, parseFloat(inp.value) || 0);
             });
         }
-        const tot = t + c + x + p + customs;
+        const tot = C.roundMoney(t + c + x + p + customs);
         if (createInvDisplayTotal) createInvDisplayTotal.textContent = tot.toFixed(2);
     }
 
