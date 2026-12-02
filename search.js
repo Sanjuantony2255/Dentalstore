@@ -675,7 +675,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     break;
                 }
             }
-            if (foundGroup) foundGroup.visits.push(v);
+            if (foundGroup) {
+                foundGroup.visits.push(v);
+                if (!foundGroup.profile.opNumber && v.opNumber) foundGroup.profile.opNumber = v.opNumber;
+                if (!foundGroup.profile.address && (v.address || v.email)) foundGroup.profile.address = v.address || v.email;
+                if (!foundGroup.profile.email && (v.email || v.address)) foundGroup.profile.email = v.email || v.address;
+                if (!foundGroup.profile.dob && v.dob) foundGroup.profile.dob = v.dob;
+                if (!foundGroup.profile.age && v.age) foundGroup.profile.age = v.age;
+                if ((!foundGroup.profile.gender || foundGroup.profile.gender === 'Not Specified') && v.gender) foundGroup.profile.gender = v.gender;
+            }
             else groups.push({ profile: { ...v }, visits: [v] });
         });
 
@@ -747,16 +755,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const pName = latestInfo.fullName || latestInfo.patientName || 'Patient';
         const pGender = latestInfo.gender || 'Not Specified';
-        const ageNum = C.extractAgeFromDob(latestInfo.dob, latestInfo.age);
+        const dobSource = latestInfo.dob || (visits.find(v => v.dob) && visits.find(v => v.dob).dob) || '';
+        const ageSource = latestInfo.age || (visits.find(v => v.age) && visits.find(v => v.age).age) || '';
+        const ageNum = C.extractAgeFromDob(dobSource, ageSource);
         const ageTag = ageNum ? ` (${ageNum} yrs)` : '';
         const phoneClean = (latestInfo.phone || '').toString().trim();
         const opVal = latestInfo.opNumber || (visits.find(v => v.opNumber) && visits.find(v => v.opNumber).opNumber) || 'N/A';
+        const addrVal = latestInfo.address || latestInfo.email || (visits.find(v => v.address || v.email) && (visits.find(v => v.address || v.email).address || visits.find(v => v.address || v.email).email)) || '';
 
         if (heroPatientName) heroPatientName.textContent = pName;
         if (heroPhone) heroPhone.textContent = '📞 ' + (phoneClean || 'N/A');
-        if (heroEmail) heroEmail.textContent = '✉️ ' + (latestInfo.email || 'None');
+        if (heroEmail) heroEmail.textContent = '✉️ ' + (addrVal || 'None');
         if (heroGender) heroGender.textContent = '⚧ ' + pGender;
-        if (heroDob) heroDob.textContent = '🎂 ' + (formatDate(latestInfo.dob) + ageTag);
+        if (heroDob) heroDob.textContent = '🎂 ' + (formatDate(dobSource) + ageTag);
         if (heroOp) heroOp.textContent = '📋 OP: ' + opVal;
         if (heroVisitsCount) heroVisitsCount.textContent = visits.length || effectiveInvoices.length;
         if (heroTotalBilled) heroTotalBilled.textContent = '₹' + totalBilledVal.toFixed(2);
@@ -795,12 +806,12 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="profile-item">
                 <span class="profile-label">Address of Patient</span>
                 <div class="profile-val-row">
-                    <span class="profile-value">${C.escapeHtml(latestInfo.address || latestInfo.email || 'None provided')}</span>
+                    <span class="profile-value">${C.escapeHtml(addrVal || 'None provided')}</span>
                 </div>
             </div>
             <div class="profile-item">
                 <span class="profile-label">Date of Birth / Age</span>
-                <span class="profile-value">${formatDate(latestInfo.dob)}${ageTag || ' (Age N/A)'}</span>
+                <span class="profile-value">${formatDate(dobSource)}${ageTag || ' (Age N/A)'}</span>
             </div>
             <div class="profile-item">
                 <span class="profile-label">Gender</span>

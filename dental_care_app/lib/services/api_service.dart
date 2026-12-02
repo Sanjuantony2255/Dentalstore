@@ -211,7 +211,11 @@ class ApiService {
       for (int i = 0; i < headers.length; i++) {
         final h = headers[i].toLowerCase().trim();
         if (excludes.any((ex) => h.contains(ex.toLowerCase()))) continue;
-        if (lp == 'id' ? h == 'id' : h.contains(lp)) return i;
+        if (lp == 'id' || lp == 'op') {
+          if (h == lp || h.startsWith('$lp ') || h.endsWith(' $lp') || h.contains(' $lp ')) return i;
+        } else if (h.contains(lp)) {
+          return i;
+        }
       }
     }
     return fallback;
@@ -434,8 +438,18 @@ class ApiService {
             final visitsCount = (item['visitsCount'] as num?)?.toInt() ?? 1;
             final totalBilled = (item['totalBilled'] as num?)?.toDouble() ?? 0.0;
 
-            final rawOp = item['opNumber']?.toString().trim() ?? '';
-            final effectiveOp = rawOp;
+            String effectiveOp = item['opNumber']?.toString().trim() ?? '';
+            if (effectiveOp.isEmpty && item['visits'] is List) {
+              for (final v in item['visits']) {
+                if (v is Map) {
+                  final vOp = (v['opNumber'] ?? v['op'] ?? '').toString().trim();
+                  if (vOp.isNotEmpty) {
+                    effectiveOp = vOp;
+                    break;
+                  }
+                }
+              }
+            }
 
             final List<VisitRecord> visits = [];
             if (item['visits'] is List) {

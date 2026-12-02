@@ -95,6 +95,9 @@ document.addEventListener('DOMContentLoaded', () => {
     C.syncAllFromCloud().then(snap => {
         if (snap && Array.isArray(snap.patients)) {
             cachedDirectoryPatients = snap.patients;
+            if ((phoneInput && phoneInput.value.trim()) || (fullNameInput && fullNameInput.value.trim())) {
+                checkAndFillExistingOpNumber();
+            }
         }
     }).catch(() => {});
 
@@ -148,6 +151,7 @@ document.addEventListener('DOMContentLoaded', () => {
             else if (gLower === 'other') genderSelect.value = 'Other';
         }
         if (p.opNumber) setAlreadyRegisteredValidation(p.opNumber);
+        else clearAlreadyRegisteredValidation();
 
         const doc = C.cleanDoctor(p.doctorConsulted || p.doctor);
         if (doc && doctorSelect) {
@@ -577,8 +581,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Merge non-empty OP, age, address, gender across matching candidates/visits so older partial rows still fill everything
         const best = { ...candidates[0].patient };
-        const pool = [...candidates.map(c => c.patient)];
-        if (Array.isArray(best.visits)) pool.push(...best.visits);
+        const pool = [];
+        for (const c of candidates) {
+            pool.push(c.patient);
+            if (Array.isArray(c.patient.visits)) pool.push(...c.patient.visits);
+        }
 
         for (const item of pool) {
             if (!item) continue;
@@ -650,7 +657,10 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
             const cachedList = C.readJsonStorage(C.STORAGE_KEYS.patients, []);
             const localMatch = findBestMatchingPatient([...cachedList, ...(cachedDirectoryPatients || [])], rawName, rawPhone, rawOp, { requireNameAndPhone });
-            if (localMatch) return localMatch;
+            if (localMatch && localMatch.opNumber && localMatch.address && C.extractAgeFromDob(localMatch.dob, localMatch.age)) {
+                return localMatch;
+            }
+            if (localMatch) cloudPool.push(localMatch);
 
             if (C.last10Digits(rawPhone).length >= 10) {
                 const res = await C.fetchWithTimeout(`${SCRIPT_URL}?action=search&query=${encodeURIComponent(phoneDigits)}`, {}, 8000);

@@ -516,7 +516,7 @@ class _PatientsScreenState extends State<PatientsScreen> {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      patient.opNumber.isNotEmpty ? patient.opNumber : patient.id,
+                      patient.opNumber.isNotEmpty ? 'OP: ${patient.opNumber}' : patient.id,
                       style: const TextStyle(
                         fontFamily: 'monospace',
                         fontWeight: FontWeight.w700,
@@ -626,6 +626,8 @@ class _PatientsScreenState extends State<PatientsScreen> {
                 ),
                 child: Column(
                   children: [
+                    _metaRow('OP Number', patient.opNumber.isNotEmpty ? patient.opNumber : 'N/A'),
+                    const Divider(height: 16, color: Color(0xFFE2E8F0)),
                     _metaRow('Attending Doctor', patient.doctor),
                     const Divider(height: 16, color: Color(0xFFE2E8F0)),
                     _metaRow('Medical Conditions', patient.medicalHistory),

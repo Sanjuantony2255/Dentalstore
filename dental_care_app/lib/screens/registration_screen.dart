@@ -57,12 +57,22 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   void initState() {
     super.initState();
     _dateController.text = DateFormat('yyyy-MM-dd').format(_selectedDate);
+    widget.storage.addListener(_onStorageUpdated);
     if (widget.initialPatient != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           _populatePatientData(widget.initialPatient!);
         }
       });
+    }
+  }
+
+  void _onStorageUpdated() {
+    if (!mounted) return;
+    if (_phoneController.text.trim().isNotEmpty || _nameController.text.trim().isNotEmpty) {
+      if (_opController.text.trim().isEmpty || _ageController.text.trim().isEmpty || _addressController.text.trim().isEmpty) {
+        _checkExistingPatient();
+      }
     }
   }
 
@@ -95,6 +105,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
   @override
   void dispose() {
+    widget.storage.removeListener(_onStorageUpdated);
     _dateController.dispose();
     _nameController.dispose();
     _phoneController.dispose();
@@ -186,11 +197,18 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     }
 
     if (matches.isNotEmpty) {
+      String op = '';
+      int bestAge = 0;
+      String bestAddr = '';
       final matched = matches.firstWhere(
         (p) => p.opNumber.trim().isNotEmpty,
         orElse: () => matches.first,
       );
-      final op = matched.opNumber.trim();
+      for (final m in matches) {
+        if (op.isEmpty && m.opNumber.trim().isNotEmpty) op = m.opNumber.trim();
+        if (bestAge == 0 && m.age > 0) bestAge = m.age;
+        if (bestAddr.isEmpty && m.address.trim().isNotEmpty) bestAddr = m.address.trim();
+      }
       final hasUserTypedOp = _opController.text.trim().isNotEmpty && !_opAutoFilled;
       setState(() {
         _isAlreadyRegistered = true;
@@ -200,15 +218,19 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           _opController.text = op;
           _opAutoFilled = true;
         }
-        if (_ageController.text.trim().isEmpty && matched.age > 0) {
-          _ageController.text = matched.age.toString();
+        if (_ageController.text.trim().isEmpty && bestAge > 0) {
+          _ageController.text = bestAge.toString();
         }
-        if (_addressController.text.trim().isEmpty && matched.address.trim().isNotEmpty) {
-          _addressController.text = matched.address.trim();
+        if (_addressController.text.trim().isEmpty && bestAddr.isNotEmpty) {
+          _addressController.text = bestAddr;
         }
       });
       if (_nameController.text.trim().isEmpty) {
-        _populatePatientData(matched);
+        _populatePatientData(matched.copyWith(
+          opNumber: op.isNotEmpty ? op : matched.opNumber,
+          age: bestAge > 0 ? bestAge : matched.age,
+          address: bestAddr.isNotEmpty ? bestAddr : matched.address,
+        ));
       }
       return;
     }
@@ -366,7 +388,16 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   }
 
   void _populatePatientData(Patient existing) {
-    final op = existing.opNumber.trim();
+    String op = existing.opNumber.trim();
+    if (op.isEmpty) {
+      for (final p in widget.storage.patients) {
+        if (p.opNumber.trim().isNotEmpty &&
+            ApiService.samePatientIdentity(p, name: existing.name, phone: existing.phone)) {
+          op = p.opNumber.trim();
+          break;
+        }
+      }
+    }
     setState(() {
       _isRevisit = true;
       _isAlreadyRegistered = true;
@@ -377,6 +408,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       if (op.isNotEmpty) {
         _opController.text = op;
         _opAutoFilled = true;
+      } else if (_opAutoFilled) {
+        _opController.clear();
+        _opAutoFilled = false;
       }
       _ageController.text = existing.age > 0 ? existing.age.toString() : '';
       _emailController.text = existing.email;

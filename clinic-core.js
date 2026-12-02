@@ -313,7 +313,11 @@
             for (let i = 0; i < normHeaders.length; i++) {
                 const h = normHeaders[i];
                 if (!h || normExcludes.some(ex => h.includes(ex))) continue;
-                if (h.includes(pat)) return i;
+                if (pat === 'id' || pat === 'op') {
+                    if (h === pat || h.startsWith(pat + ' ') || h.endsWith(' ' + pat) || h.includes(' ' + pat + ' ')) return i;
+                } else if (h.includes(pat)) {
+                    return i;
+                }
             }
         }
         return fallback;
@@ -1006,6 +1010,25 @@
                     rawInvoices.push(nInv);
                 }
             });
+
+            if (!target.opNumber) {
+                const vWithOp = target.visits.find(v => v.opNumber && String(v.opNumber).trim());
+                if (vWithOp) target.opNumber = String(vWithOp.opNumber).trim();
+            }
+            if (target.opNumber) {
+                target.visits.forEach(v => { if (!v.opNumber) v.opNumber = target.opNumber; });
+            }
+            if (!target.address) {
+                const vWithAddr = target.visits.find(v => (v.address || v.email) && String(v.address || v.email).trim());
+                if (vWithAddr) target.address = String(vWithAddr.address || vWithAddr.email).trim();
+            }
+            if (!target.age) {
+                const vWithAge = target.visits.find(v => extractAgeFromDob(v.dob, v.age));
+                if (vWithAge) {
+                    target.age = extractAgeFromDob(vWithAge.dob, vWithAge.age);
+                    if (!target.dob && vWithAge.dob) target.dob = vWithAge.dob;
+                }
+            }
         });
 
         // 2. Merge & deduplicate all invoices (preferring richer charge breakdown)
