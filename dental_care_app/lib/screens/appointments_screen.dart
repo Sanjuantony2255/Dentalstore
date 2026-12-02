@@ -631,9 +631,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> with SingleTick
           return (cleanP.isNotEmpty && pDigits == cleanP) || (cleanN.isNotEmpty && pN == cleanN);
         });
         selectedPatient = matched;
-        opCtrl.text = matched.opNumber.isNotEmpty
-            ? matched.opNumber
-            : (matched.id.isNotEmpty ? 'OP-${matched.id.replaceAll(RegExp(r'\D'), '')}' : '');
+        opCtrl.text = matched.opNumber.trim();
       } catch (_) {}
     }
 
@@ -654,9 +652,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> with SingleTick
           void selectPatient(Patient p) {
             nameCtrl.text = p.name;
             phoneCtrl.text = p.phone;
-            opCtrl.text = p.opNumber.isNotEmpty
-                ? p.opNumber
-                : (p.id.isNotEmpty ? 'OP-${p.id.replaceAll(RegExp(r'\D'), '')}' : '');
+            opCtrl.text = p.opNumber.trim();
             if (p.doctor.isNotEmpty) {
               final docMatch = kClinicDoctors.firstWhere(
                 (d) => d.toLowerCase().contains(p.doctor.toLowerCase()) || p.doctor.toLowerCase().contains(d.toLowerCase()),
@@ -686,7 +682,9 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> with SingleTick
             final matches = widget.storage.patients.where((p) {
               final pName = p.name.trim().toLowerCase();
               final pPhone = p.phone.replaceAll(RegExp(r'\D'), '');
-              return pName.contains(q) || (q.length >= 3 && pPhone.contains(q));
+              return pName.contains(q) ||
+                  ApiService.matchesOpQuery(p.opNumber, q) ||
+                  (q.length >= 3 && pPhone.contains(q));
             }).take(5).toList();
 
             setModalState(() {

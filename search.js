@@ -387,6 +387,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // 6. Search Matcher
+    function matchesOpStr(opVal, rawQuery) {
+        const op = String(opVal || '').toLowerCase().trim();
+        const q = String(rawQuery || '').toLowerCase().trim();
+        if (!op || !q) return false;
+        if (op.includes(q) || q.includes(op)) return true;
+        const opClean = op.replace(/[^a-z0-9]/g, '');
+        const qClean = q.replace(/[^a-z0-9]/g, '');
+        return qClean.length >= 2 && opClean.length >= 2 && (opClean.includes(qClean) || qClean.includes(opClean));
+    }
+
     function matchSnapshotByQuery(snap, rawQuery) {
         const qLower = rawQuery.toLowerCase().trim();
         const qCleanInv = C.cleanInvKey(rawQuery);
@@ -426,11 +436,11 @@ document.addEventListener('DOMContentLoaded', () => {
             } else if (currentFilter === 'phone') {
                 patMatched = qDigits.length >= 3 && (pDigits.includes(qDigits) || (qDigits10.length >= 4 && pDigits.includes(qDigits10)));
             } else if (currentFilter === 'op') {
-                patMatched = Boolean(pOp && (pOp.includes(qLower) || qLower.includes(pOp)));
+                patMatched = matchesOpStr(pOp, qLower);
             } else if (currentFilter === 'invoice') {
                 patMatched = false;
             } else {
-                patMatched = pName.includes(qLower) || pAddr.includes(qLower) || Boolean(pOp && (pOp.includes(qLower) || qLower.includes(pOp)));
+                patMatched = pName.includes(qLower) || pAddr.includes(qLower) || matchesOpStr(pOp, qLower);
                 if (!patMatched && qDigits.length >= 3) {
                     patMatched = pDigits.includes(qDigits) || (qDigits10.length >= 4 && pDigits.includes(qDigits10));
                 }
@@ -478,11 +488,11 @@ document.addEventListener('DOMContentLoaded', () => {
             } else if (currentFilter === 'phone') {
                 matched = qDigits.length >= 3 && (iDigits.includes(qDigits) || (qDigits10.length >= 4 && iDigits.includes(qDigits10)));
             } else if (currentFilter === 'op') {
-                matched = Boolean(iOp && (iOp.includes(qLower) || qLower.includes(iOp)));
+                matched = matchesOpStr(iOp, qLower);
             } else {
                 matched = (ik && qCleanInv && (ik.includes(qCleanInv) || qCleanInv.includes(ik))) ||
                     iName.includes(qLower) ||
-                    (iOp && (iOp.includes(qLower) || qLower.includes(iOp))) ||
+                    matchesOpStr(iOp, qLower) ||
                     (qDigits.length >= 3 && (iDigits.includes(qDigits) || (qDigits10.length >= 4 && iDigits.includes(qDigits10))));
             }
             if (matched) addInv(inv);

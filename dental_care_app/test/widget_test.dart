@@ -463,5 +463,69 @@ void main() {
 
       expect(find.textContaining('Please enter Full Name and a 10-digit Phone Number'), findsOneWidget);
     });
+
+    test('matchesOpQuery supports exact, partial, and dash-insensitive OP searches', () {
+      expect(ApiService.matchesOpQuery('OP-2612-401', 'OP-2612-401'), true);
+      expect(ApiService.matchesOpQuery('OP-2612-401', 'op2612401'), true);
+      expect(ApiService.matchesOpQuery('OP-2612-401', '401'), true);
+      expect(ApiService.matchesOpQuery('OP-2612-401', '999'), false);
+    });
+
+    test('saveInvoice backfills blank patient OP number while keeping existing fixed OP', () async {
+      final storage = StorageService();
+      await storage.savePatient(Patient(
+        id: 'PAT-NO-OP',
+        opNumber: '',
+        name: 'Kavya Menon',
+        phone: '9895112233',
+        gender: 'Female',
+        doctor: 'Dr. Jeswin Jose BDS',
+        registrationDate: '2026-12-01',
+      ));
+
+      await storage.saveInvoice(Invoice(
+        id: 'INV-2026-9901',
+        patientName: 'Kavya Menon',
+        phone: '9895112233',
+        doctor: 'Dr. Jeswin Jose BDS',
+        date: '2026-12-01',
+        opNumber: 'OP-2612-7777',
+        totalAmount: 500.0,
+        paymentMode: 'Cash',
+      ));
+
+      final kavya = storage.patients.firstWhere((p) => p.name == 'Kavya Menon');
+      expect(kavya.opNumber, 'OP-2612-7777');
+    });
+
+    test('updatePatientAndInvoiceOp updates OP number and samePatientIdentity supports dash-insensitive OP', () async {
+      final storage = StorageService();
+      await storage.savePatient(Patient(
+        id: 'PAT-SYNC-1',
+        opNumber: 'OP-LOCAL-1',
+        name: 'Deepak V',
+        phone: '9847112233',
+        gender: 'Male',
+        doctor: 'Dr. Jeswin Jose BDS',
+        registrationDate: '2026-12-02',
+      ));
+      await storage.saveInvoice(Invoice(
+        id: 'INV-SYNC-1',
+        patientName: 'Deepak V',
+        phone: '9847112233',
+        doctor: 'Dr. Jeswin Jose BDS',
+        date: '2026-12-02',
+        opNumber: 'OP-LOCAL-1',
+        totalAmount: 400.0,
+        paymentMode: 'Cash',
+      ));
+
+      await storage.updatePatientAndInvoiceOp('PAT-SYNC-1', 'INV-SYNC-1', 'OP-2612-9001');
+      final pat = storage.patients.firstWhere((p) => p.id == 'PAT-SYNC-1');
+      final inv = storage.invoices.firstWhere((i) => i.id == 'INV-SYNC-1');
+      expect(pat.opNumber, 'OP-2612-9001');
+      expect(inv.opNumber, 'OP-2612-9001');
+      expect(ApiService.samePatientIdentity(pat, opNumber: 'op26129001'), true);
+    });
   });
 }

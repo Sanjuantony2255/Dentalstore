@@ -169,33 +169,48 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   void _checkExistingPatient() {
     final qDigits = _phoneController.text.replaceAll(RegExp(r'\D'), '');
     final q10 = qDigits.length >= 10 ? qDigits.substring(qDigits.length - 10) : '';
+    final opQuery = _opController.text.trim();
+    final opKey = ApiService.normalizeOpKey(opQuery);
 
+    List<Patient> matches = [];
     if (q10.isNotEmpty) {
-      final matches = widget.storage.patients.where((p) =>
+      matches = widget.storage.patients.where((p) =>
         ApiService.samePatientIdentity(p, name: _nameController.text, phone: _phoneController.text)
       ).toList();
+    } else if (opKey.length >= 3 && !_opAutoFilled && _nameController.text.trim().isEmpty) {
+      matches = widget.storage.patients.where((p) {
+        final pKey = ApiService.normalizeOpKey(p.opNumber);
+        return p.opNumber.trim().isNotEmpty &&
+            (p.opNumber.trim().toLowerCase() == opQuery.toLowerCase() || pKey == opKey);
+      }).toList();
+    }
 
-      if (matches.isNotEmpty) {
-        final matched = matches.firstWhere(
-          (p) => p.opNumber.trim().isNotEmpty,
-          orElse: () => matches.first,
-        );
-        final op = matched.opNumber.trim();
-        final hasUserTypedOp = _opController.text.trim().isNotEmpty && !_opAutoFilled;
-        setState(() {
-          _isAlreadyRegistered = true;
-          _suggestedOpNumber = op.isNotEmpty ? op : null;
-          _suggestedPatientName = matched.name;
-          if (op.isNotEmpty && !hasUserTypedOp) {
-            _opController.text = op;
-            _opAutoFilled = true;
-          }
-        });
-        if (_nameController.text.trim().isEmpty) {
-          _populatePatientData(matched);
+    if (matches.isNotEmpty) {
+      final matched = matches.firstWhere(
+        (p) => p.opNumber.trim().isNotEmpty,
+        orElse: () => matches.first,
+      );
+      final op = matched.opNumber.trim();
+      final hasUserTypedOp = _opController.text.trim().isNotEmpty && !_opAutoFilled;
+      setState(() {
+        _isAlreadyRegistered = true;
+        _suggestedOpNumber = op.isNotEmpty ? op : null;
+        _suggestedPatientName = matched.name;
+        if (op.isNotEmpty && !hasUserTypedOp) {
+          _opController.text = op;
+          _opAutoFilled = true;
         }
-        return;
+        if (_ageController.text.trim().isEmpty && matched.age > 0) {
+          _ageController.text = matched.age.toString();
+        }
+        if (_addressController.text.trim().isEmpty && matched.address.trim().isNotEmpty) {
+          _addressController.text = matched.address.trim();
+        }
+      });
+      if (_nameController.text.trim().isEmpty) {
+        _populatePatientData(matched);
       }
+      return;
     }
 
     if (_isAlreadyRegistered) {
@@ -211,14 +226,16 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     }
   }
 
-  /// Checks Google Sheets & local patient directory by matching Name + Phone, then autofills OP, Age & Address.
+  /// Checks Google Sheets & local patient directory by matching Name + Phone (or OP Number), then autofills OP, Age & Address.
   Future<void> _handleCheckPatientPressed() async {
     final nameVal = _nameController.text.trim();
     final phoneVal = _phoneController.text.trim();
+    final opVal = _opController.text.trim();
     final qDigits = phoneVal.replaceAll(RegExp(r'\D'), '');
     final q10 = qDigits.length >= 10 ? qDigits.substring(qDigits.length - 10) : '';
+    final opOnlyLookup = opVal.length >= 3 && nameVal.isEmpty && qDigits.isEmpty;
 
-    if (nameVal.length < 2 || q10.length < 10) {
+    if (!opOnlyLookup && (nameVal.length < 2 || q10.length < 10)) {
       setState(() {
         _checkStatusSuccess = false;
         _checkStatusMessage = 'Please enter Full Name and a 10-digit Phone Number to check the patient.';
@@ -234,10 +251,13 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     try {
       Patient? matched;
 
-      // 1. Query cloud search by phone and name first for fresh sheet data
-      final cloudByPhone = await ApiService.searchPatientsInCloud(q10);
-      final cloudMatches = cloudByPhone.where((p) =>
-        ApiService.samePatientIdentity(p, name: nameVal, phone: phoneVal)
+      // 1. Query cloud search by phone or OP first for fresh sheet data
+      final cloudQuery = q10.isNotEmpty ? q10 : opVal;
+      final cloudResults = await ApiService.searchPatientsInCloud(cloudQuery);
+      final cloudMatches = cloudResults.where((p) =>
+        opOnlyLookup
+            ? ApiService.samePatientIdentity(p, opNumber: opVal)
+            : ApiService.samePatientIdentity(p, name: nameVal, phone: phoneVal)
       ).toList();
 
       if (cloudMatches.isNotEmpty) {
@@ -251,7 +271,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       if (matched == null || matched.opNumber.trim().isEmpty || matched.age == 0 || matched.address.trim().isEmpty) {
         await widget.storage.syncWithCloud();
         final localMatches = widget.storage.patients.where((p) =>
-          ApiService.samePatientIdentity(p, name: nameVal, phone: phoneVal)
+          opOnlyLookup
+              ? ApiService.samePatientIdentity(p, opNumber: opVal)
+              : ApiService.samePatientIdentity(p, name: nameVal, phone: phoneVal)
         ).toList();
         if (localMatches.isNotEmpty) {
           final bestLocal = localMatches.firstWhere(
@@ -288,6 +310,12 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           _isAlreadyRegistered = true;
           _suggestedPatientName = matched!.name;
           _suggestedOpNumber = op.isNotEmpty ? op : null;
+          if (_nameController.text.trim().isEmpty && matched.name.trim().isNotEmpty) {
+            _nameController.text = matched.name.trim();
+          }
+          if (_phoneController.text.trim().isEmpty && matched.phone.trim().isNotEmpty) {
+            _phoneController.text = matched.phone.trim();
+          }
           if (op.isNotEmpty) {
             _opController.text = op;
             _opAutoFilled = true;
@@ -634,18 +662,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
     final qDigits = _phoneController.text.replaceAll(RegExp(r'\D'), '');
     final q10 = qDigits.length >= 10 ? qDigits.substring(qDigits.length - 10) : '';
-    final currentOp = _opController.text.trim();
 
-    // Match patient by OP number or Phone+Name without overwriting an explicitly entered OP
+    // 1. Check returning patient identity by Phone + Name first
     Patient existing = Patient(id: '', opNumber: '', name: '', phone: '', gender: '', doctor: '', registrationDate: '');
-    if (currentOp.isNotEmpty) {
-      existing = widget.storage.patients.firstWhere(
-        (p) => p.opNumber.trim().toLowerCase() == currentOp.toLowerCase(),
-        orElse: () => Patient(id: '', opNumber: '', name: '', phone: '', gender: '', doctor: '', registrationDate: ''),
-      );
-    }
-
-    if (existing.id.isEmpty && q10.isNotEmpty) {
+    if (q10.isNotEmpty) {
       final identityMatches = widget.storage.patients.where((p) =>
         ApiService.samePatientIdentity(p, name: _nameController.text, phone: _phoneController.text)
       ).toList();
@@ -657,19 +677,69 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       }
     }
 
+    // 2. Enforce unique OP number per customer
     final enteredOp = _opController.text.trim();
-    final hasExplicitManualOp = enteredOp.isNotEmpty && !_opAutoFilled;
-    String opNumber = enteredOp;
-    if (existing.id.isNotEmpty) {
-      _isRevisit = true;
-      if (!hasExplicitManualOp && existing.opNumber.trim().isNotEmpty) {
-        opNumber = existing.opNumber.trim();
+    if (enteredOp.isNotEmpty) {
+      final opKey = ApiService.normalizeOpKey(enteredOp);
+      final opOwner = widget.storage.patients.firstWhere(
+        (p) => p.opNumber.trim().isNotEmpty &&
+            (p.opNumber.trim().toLowerCase() == enteredOp.toLowerCase() ||
+                (opKey.isNotEmpty && ApiService.normalizeOpKey(p.opNumber) == opKey)),
+        orElse: () => Patient(id: '', opNumber: '', name: '', phone: '', gender: '', doctor: '', registrationDate: ''),
+      );
+      if (opOwner.id.isNotEmpty) {
+        final samePerson = ApiService.samePatientIdentity(
+          opOwner,
+          name: _nameController.text,
+          phone: _phoneController.text,
+        );
+        if (!samePerson) {
+          setState(() => _isSubmitting = false);
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('OP Number "$enteredOp" is already assigned to ${opOwner.name}. Please enter a unique OP Number or clear it to auto-assign.'),
+                backgroundColor: Colors.red.shade700,
+              ),
+            );
+          }
+          return;
+        }
+        if (existing.id.isEmpty) {
+          existing = opOwner;
+        }
       }
     }
+
+    // 3. Resolve fixed OP: keep existing permanent OP if established, else keep user-entered OP, else generate unique OP
+    String opNumber = '';
+    if (existing.id.isNotEmpty && existing.opNumber.trim().isNotEmpty) {
+      _isRevisit = true;
+      opNumber = existing.opNumber.trim();
+    } else if (existing.id.isNotEmpty) {
+      _isRevisit = true;
+      opNumber = enteredOp;
+    } else {
+      opNumber = enteredOp;
+    }
+
     if (opNumber.isEmpty) {
       final pfx = DateFormat('yyMM').format(now);
-      final randomSuffix = 1000 + (now.millisecondsSinceEpoch % 9000);
-      opNumber = 'OP-$pfx-$randomSuffix';
+      final usedOps = widget.storage.patients
+          .map((p) => p.opNumber.trim().toLowerCase())
+          .where((o) => o.isNotEmpty)
+          .toSet();
+      int seq = 1000 + (now.millisecondsSinceEpoch % 9000);
+      for (int attempt = 0; attempt < 50; attempt++) {
+        final candidate = 'OP-$pfx-${seq + attempt}';
+        if (!usedOps.contains(candidate.toLowerCase())) {
+          opNumber = candidate;
+          break;
+        }
+      }
+      if (opNumber.isEmpty) {
+        opNumber = 'OP-$pfx-${now.millisecondsSinceEpoch % 100000}';
+      }
     }
     _opController.text = opNumber;
 
@@ -764,10 +834,17 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     await widget.storage.savePatient(patient);
     await widget.storage.saveInvoice(invoice);
 
-    // Sync online with Google Sheet and sync app state
-    ApiService.syncRegistrationOnline(patient, invoice).then((ok) {
-      if (ok) {
-        widget.storage.syncWithCloud();
+    // Sync online with Google Sheet and refresh state once sheet commits
+    ApiService.syncRegistrationOnlineWithResult(patient, invoice).then((result) async {
+      if (result != null) {
+        final serverOp = (result['invoice'] is Map ? result['invoice']['opNumber'] : null)?.toString().trim() ?? '';
+        if (serverOp.isNotEmpty && serverOp != patient.opNumber) {
+          await widget.storage.updatePatientAndInvoiceOp(patient.id, invoice.id, serverOp);
+        }
+        await Future.delayed(const Duration(seconds: 2));
+        await widget.storage.syncWithCloud();
+      } else {
+        await widget.storage.queuePendingRegistration(patient, invoice);
       }
     });
 
@@ -1187,6 +1264,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                           Expanded(
                             child: TextFormField(
                               controller: _opController,
+                              readOnly: _isAlreadyRegistered && (_suggestedOpNumber?.isNotEmpty ?? false),
                               onChanged: (_) {
                                 if (_opAutoFilled) {
                                   setState(() => _opAutoFilled = false);
@@ -1195,9 +1273,12 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                               decoration: InputDecoration(
                                 labelText: 'OP / Record Number',
                                 prefixIcon: const Icon(Icons.tag, size: 20),
+                                suffixIcon: (_isAlreadyRegistered && (_suggestedOpNumber?.isNotEmpty ?? false))
+                                    ? const Icon(Icons.lock_outline, size: 16, color: Color(0xFF0F766E))
+                                    : null,
                                 hintText: 'OP-401',
                                 helperText: _isAlreadyRegistered && (_suggestedOpNumber?.isNotEmpty ?? false)
-                                    ? 'Auto-filled suggested OP'
+                                    ? 'Fixed permanent OP (auto-filled)'
                                     : null,
                                 helperStyle: const TextStyle(
                                   color: Color(0xFF0F766E),

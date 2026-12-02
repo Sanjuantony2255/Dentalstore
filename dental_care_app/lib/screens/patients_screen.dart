@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/patient.dart';
 import '../models/invoice.dart';
+import '../services/api_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/empty_state_view.dart';
@@ -1050,7 +1051,8 @@ class _PatientsScreenState extends State<PatientsScreen> {
               p.name.toLowerCase().contains(query) ||
               p.phone.contains(query) ||
               (qDigits.length >= 3 && pDigits.contains(qDigits)) ||
-              p.opNumber.toLowerCase().contains(query) ||
+              ApiService.matchesOpQuery(p.opNumber, query) ||
+              p.visits.any((v) => ApiService.matchesOpQuery(v.invoiceId, query)) ||
               p.doctor.toLowerCase().contains(query) ||
               p.diseaseHistory.toLowerCase().contains(query) ||
               p.medicalHistory.toLowerCase().contains(query) ||

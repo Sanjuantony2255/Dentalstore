@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/patient.dart';
 import '../models/invoice.dart';
 import '../models/appointment.dart';
+import '../services/api_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/invoice_receipt_dialog.dart';
@@ -1106,7 +1107,8 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
           return p.name.toLowerCase().contains(query) ||
               p.phone.contains(query) ||
               (qDigits.length >= 3 && pDigits.contains(qDigits)) ||
-              p.opNumber.toLowerCase().contains(query) ||
+              ApiService.matchesOpQuery(p.opNumber, query) ||
+              p.visits.any((v) => ApiService.matchesOpQuery(v.invoiceId, query)) ||
               p.doctor.toLowerCase().contains(query) ||
               p.diseaseHistory.toLowerCase().contains(query) ||
               p.medicalHistory.toLowerCase().contains(query) ||
@@ -1119,6 +1121,7 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
           if (query.isEmpty) return false;
           final invDigits = inv.phone.replaceAll(RegExp(r'\D'), '');
           final directMatch = inv.id.toLowerCase().contains(query) ||
+              ApiService.matchesOpQuery(inv.opNumber, query) ||
               inv.patientName.toLowerCase().contains(query) ||
               inv.phone.contains(query) ||
               (qDigits.length >= 3 && invDigits.contains(qDigits)) ||
@@ -1128,9 +1131,9 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
 
           if (directMatch) return true;
 
-          // Also match if linked patient matches
+          // Also match if linked patient matches by OP, phone+name, or identity
           return matchedPatients.any((p) =>
-              p.phone == inv.phone || p.name.toLowerCase() == inv.patientName.toLowerCase());
+              ApiService.samePatientIdentity(p, name: inv.patientName, phone: inv.phone, opNumber: inv.opNumber));
         }).toList();
 
         // 3. Matched Appointments
@@ -1138,6 +1141,7 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
           if (query.isEmpty) return false;
           final aptDigits = apt.phone.replaceAll(RegExp(r'\D'), '');
           final directMatch = apt.id.toLowerCase().contains(query) ||
+              ApiService.matchesOpQuery(apt.opNumber, query) ||
               apt.patientName.toLowerCase().contains(query) ||
               apt.phone.contains(query) ||
               (qDigits.length >= 3 && aptDigits.contains(qDigits)) ||
@@ -1150,7 +1154,7 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
           if (directMatch) return true;
 
           return matchedPatients.any((p) =>
-              p.phone == apt.phone || p.name.toLowerCase() == apt.patientName.toLowerCase());
+              ApiService.samePatientIdentity(p, name: apt.patientName, phone: apt.phone));
         }).toList();
 
         final totalMatches = matchedPatients.length + matchedInvoices.length + matchedAppointments.length;
@@ -1490,18 +1494,20 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: AppTheme.primarySubtle,
-                                borderRadius: BorderRadius.circular(4),
+                            if (p.opNumber.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.primarySubtle,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  p.opNumber,
+                                  style: const TextStyle(fontFamily: 'monospace', fontSize: 10, fontWeight: FontWeight.w700, color: AppTheme.primaryDark),
+                                ),
                               ),
-                              child: Text(
-                                p.opNumber,
-                                style: const TextStyle(fontFamily: 'monospace', fontSize: 10, fontWeight: FontWeight.w700, color: AppTheme.primaryDark),
-                              ),
-                            ),
+                            ],
                           ],
                         ),
                         const SizedBox(height: 2),

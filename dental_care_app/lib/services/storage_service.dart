@@ -131,9 +131,92 @@ class StorageService extends ChangeNotifier {
     syncWithCloud();
   }
 
+  /// Queues a registration that could not reach Google Sheets so it syncs on the next cloud sync.
+  Future<void> queuePendingRegistration(Patient patient, Invoice invoice) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('manjaly_pending_registrations');
+      final List<Map<String, dynamic>> queue = [];
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is Map) queue.add(Map<String, dynamic>.from(item));
+          }
+        }
+      }
+      queue.removeWhere((e) =>
+          (e['invoice'] is Map) &&
+          (e['invoice']['id']?.toString() ?? '') == invoice.id);
+      queue.add({
+        'patient': patient.toJson(),
+        'invoice': invoice.toJson(),
+      });
+      await prefs.setString('manjaly_pending_registrations', jsonEncode(queue));
+    } catch (_) {}
+  }
+
+  /// Attempts to flush any queued offline registrations to Google Sheets.
+  Future<void> flushPendingRegistrations() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('manjaly_pending_registrations');
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List || decoded.isEmpty) return;
+
+      final List<Map<String, dynamic>> remaining = [];
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        try {
+          final p = Patient.fromJson(Map<String, dynamic>.from(item['patient'] as Map));
+          final inv = Invoice.fromJson(Map<String, dynamic>.from(item['invoice'] as Map));
+          final res = await ApiService.syncRegistrationOnlineWithResult(p, inv);
+          if (res != null) {
+            final serverOp = (res['invoice'] is Map ? res['invoice']['opNumber'] : null)?.toString().trim() ?? '';
+            if (serverOp.isNotEmpty && serverOp != p.opNumber) {
+              await updatePatientAndInvoiceOp(p.id, inv.id, serverOp);
+            }
+          } else {
+            remaining.add(Map<String, dynamic>.from(item));
+          }
+        } catch (_) {
+          remaining.add(Map<String, dynamic>.from(item));
+        }
+      }
+      await prefs.setString('manjaly_pending_registrations', jsonEncode(remaining));
+    } catch (_) {}
+  }
+
+  /// Updates local patient and invoice OP number when Google Sheets returns a canonical fixed OP.
+  Future<void> updatePatientAndInvoiceOp(String patientId, String invoiceId, String opNumber) async {
+    final trimmedOp = opNumber.trim();
+    if (trimmedOp.isEmpty) return;
+    bool changed = false;
+    for (int i = 0; i < _patients.length; i++) {
+      if (_patients[i].id == patientId) {
+        _patients[i] = _patients[i].copyWith(opNumber: trimmedOp);
+        changed = true;
+        break;
+      }
+    }
+    for (int i = 0; i < _invoices.length; i++) {
+      if (_invoices[i].id == invoiceId) {
+        _invoices[i] = _invoices[i].copyWith(opNumber: trimmedOp);
+        changed = true;
+        break;
+      }
+    }
+    if (changed) {
+      await _persist();
+      notifyListeners();
+    }
+  }
+
   /// Syncs app state directly with connected Google Sheet cloud database
   Future<bool> syncWithCloud() async {
     try {
+      await flushPendingRegistrations();
       final data = await ApiService.fetchCloudData();
       final cloudPatients = data['patients'] as List<Patient>? ?? [];
       final cloudAppointments = data['appointments'] as List<Appointment>? ?? [];
@@ -160,17 +243,24 @@ class StorageService extends ChangeNotifier {
         ).toList();
 
         if (localMatch.isNotEmpty) {
-          final loc = localMatch.first;
-          matchedLocalIds.add(loc.id);
+          final loc = localMatch.firstWhere(
+            (m) => m.opNumber.trim().isNotEmpty,
+            orElse: () => localMatch.first,
+          );
+          for (final lm in localMatch) {
+            matchedLocalIds.add(lm.id);
+          }
           final mergedVisits = List<VisitRecord>.from(cp.visits);
-          for (final lv in loc.visits) {
-            final lClean = cleanInvId(lv.invoiceId);
-            final alreadyPresent = mergedVisits.any((cv) {
-              final cClean = cleanInvId(cv.invoiceId);
-              if (lClean.isNotEmpty && cClean.isNotEmpty) return lClean == cClean;
-              return cv.date == lv.date && cv.doctor == lv.doctor && cv.notes == lv.notes && (cv.amount - lv.amount).abs() < 0.01;
-            });
-            if (!alreadyPresent) mergedVisits.add(lv);
+          for (final lm in localMatch) {
+            for (final lv in lm.visits) {
+              final lClean = cleanInvId(lv.invoiceId);
+              final alreadyPresent = mergedVisits.any((cv) {
+                final cClean = cleanInvId(cv.invoiceId);
+                if (lClean.isNotEmpty && cClean.isNotEmpty) return lClean == cClean;
+                return cv.date == lv.date && cv.doctor == lv.doctor && cv.notes == lv.notes && (cv.amount - lv.amount).abs() < 0.01;
+              });
+              if (!alreadyPresent) mergedVisits.add(lv);
+            }
           }
           mergedPatients.add(Patient(
             id: cp.id.isNotEmpty ? cp.id : loc.id,
@@ -183,6 +273,8 @@ class StorageService extends ChangeNotifier {
             gender: cp.gender.isNotEmpty ? cp.gender : loc.gender,
             doctor: cp.doctor.isNotEmpty ? cp.doctor : loc.doctor,
             registrationDate: cp.registrationDate.isNotEmpty ? cp.registrationDate : loc.registrationDate,
+            totalVisits: mergedVisits.isNotEmpty ? mergedVisits.length : cp.totalVisits,
+            totalBilled: cp.totalBilled > 0 ? cp.totalBilled : loc.totalBilled,
             visits: mergedVisits,
           ));
         } else {
@@ -199,10 +291,38 @@ class StorageService extends ChangeNotifier {
       _patients.clear();
       _patients.addAll(mergedPatients);
 
-      // Sync Appointments from Google Sheet
-      final localCreated = _appointments.where((a) => a.id.startsWith('APT-LOCAL-')).toList();
+      // Sync Appointments from Google Sheet while preserving local OP numbers
+      final prevAppointments = List<Appointment>.from(_appointments);
+      final localCreated = prevAppointments.where((a) => a.id.startsWith('APT-LOCAL-')).toList();
       _appointments.clear();
-      _appointments.addAll(cloudAppointments);
+      for (final ca in cloudAppointments) {
+        String aptOp = ca.opNumber;
+        if (aptOp.isEmpty) {
+          final prevIdx = prevAppointments.indexWhere((pa) => pa.id == ca.id);
+          if (prevIdx >= 0 && prevAppointments[prevIdx].opNumber.isNotEmpty) {
+            aptOp = prevAppointments[prevIdx].opNumber;
+          } else {
+            final pMatch = _patients.where((p) => ApiService.samePatientIdentity(p, name: ca.patientName, phone: ca.phone));
+            if (pMatch.isNotEmpty && pMatch.first.opNumber.isNotEmpty) {
+              aptOp = pMatch.first.opNumber;
+            }
+          }
+        }
+        _appointments.add(aptOp != ca.opNumber
+            ? Appointment(
+                id: ca.id,
+                opNumber: aptOp,
+                patientName: ca.patientName,
+                phone: ca.phone,
+                doctor: ca.doctor,
+                date: ca.date,
+                timeSlot: ca.timeSlot,
+                reason: ca.reason,
+                status: ca.status,
+                notes: ca.notes,
+              )
+            : ca);
+      }
       for (final loc in localCreated) {
         if (!_appointments.any((a) => a.id == loc.id)) {
           _appointments.insert(0, loc);
@@ -271,6 +391,23 @@ class StorageService extends ChangeNotifier {
       for (final li in _invoices) {
         if (!processedLocalIds.contains(li.id)) {
           mergedInvoices.insert(0, li);
+        }
+      }
+
+      // Backfill patient OP/address from invoices when cloud patient record lacks OP
+      for (final inv in mergedInvoices) {
+        if (inv.opNumber.isEmpty && inv.address.isEmpty) continue;
+        for (int pIdx = 0; pIdx < _patients.length; pIdx++) {
+          final pat = _patients[pIdx];
+          if (ApiService.samePatientIdentity(pat, name: inv.patientName, phone: inv.phone, opNumber: inv.opNumber)) {
+            if ((pat.opNumber.isEmpty && inv.opNumber.isNotEmpty) || (pat.address.isEmpty && inv.address.isNotEmpty)) {
+              _patients[pIdx] = pat.copyWith(
+                opNumber: pat.opNumber.isNotEmpty ? pat.opNumber : inv.opNumber,
+                address: pat.address.isNotEmpty ? pat.address : inv.address,
+              );
+            }
+            break;
+          }
         }
       }
 
@@ -489,6 +626,15 @@ class StorageService extends ChangeNotifier {
         totalBilled: existing.totalBilled + addedBilled,
         visits: [...existing.visits, ...patient.visits],
       );
+      if (effectiveOp.isNotEmpty) {
+        for (int i = 0; i < _invoices.length; i++) {
+          final inv = _invoices[i];
+          if (inv.opNumber.isEmpty &&
+              ApiService.samePatientIdentity(_patients[idx], name: inv.patientName, phone: inv.phone)) {
+            _invoices[i] = inv.copyWith(opNumber: effectiveOp);
+          }
+        }
+      }
     } else {
       _patients.insert(0, patient);
     }
@@ -566,6 +712,9 @@ class StorageService extends ChangeNotifier {
       return (phoneSame && nameSame) || (invoice.phone.trim().isEmpty && nameSame);
     });
     if (pIdx >= 0) {
+      if (_patients[pIdx].opNumber.isEmpty && invoice.opNumber.isNotEmpty) {
+        _patients[pIdx] = _patients[pIdx].copyWith(opNumber: invoice.opNumber);
+      }
       final existingVisitIdx = _patients[pIdx].visits.indexWhere((v) => v.invoiceId == invoice.id);
       if (existingVisitIdx < 0) {
         _patients[pIdx].totalVisits += 1;

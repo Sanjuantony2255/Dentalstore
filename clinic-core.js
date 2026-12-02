@@ -341,12 +341,19 @@
         } catch (_) {}
     }
 
+    function normalizeOpKey(op) {
+        return String(op || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    }
+
     function samePatientIdentity(a, b) {
         if (!a || !b) return false;
         const aOp = String(a.opNumber || '').trim().toLowerCase();
         const bOp = String(b.opNumber || '').trim().toLowerCase();
         if (aOp && bOp) {
-            return aOp === bOp;
+            if (aOp === bOp) return true;
+            const aKey = normalizeOpKey(aOp);
+            const bKey = normalizeOpKey(bOp);
+            if (aKey.length >= 2 && aKey === bKey) return true;
         }
 
         const a10 = last10Digits(a.phone);
@@ -547,7 +554,7 @@
             patients[idx] = {
                 ...existing,
                 ...patientRecord,
-                opNumber: patientRecord.opNumber || existing.opNumber || '',
+                opNumber: existing.opNumber || patientRecord.opNumber || '',
                 latestVisit: visitEntry.timestamp,
                 visitsCount: visits.length,
                 totalBilled: visits.reduce((s, v) => s + parseNum(v.totalAmount), 0),
@@ -607,7 +614,7 @@
             });
 
             const colId = findCol(headers, ['invoice no', 'invoice number', 'invoice', 'inv', 'bill', 'id'], 0);
-            const colOp = findCol(headers, ['op number', 'op no', 'opnum', 'op#', 'op', 'patient id'], -1);
+            const colOp = findCol(headers, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], -1, ['option', 'copy', 'hospital', 'operation', 'stop']);
             const colDate = findCol(headers, ['date', 'time', 'timestamp'], -1);
             const colName = findCol(headers, ['patient name', 'full name', 'patient', 'name'], -1, ['doctor']);
             const colPhone = findCol(headers, ['phone', 'mobile', 'contact', 'cell'], -1);
@@ -704,10 +711,9 @@
             });
 
             const colTime = findCol(headers, ['timestamp', 'time', 'date'], 0, ['last visit', 'lastvisit']);
-            let colOp = findCol(headers, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], -1, ['option', 'copy']);
-            if (colOp === -1) {
-                colOp = headers.findIndex(h => String(h || '').toLowerCase().trim() === 'id');
-            }
+            let colOp = findCol(headers, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], -1, ['option', 'copy', 'hospital', 'operation', 'stop']);
+            const colIdFallback = headers.findIndex(h => String(h || '').toLowerCase().trim() === 'id');
+            if (colOp === -1) colOp = colIdFallback;
             const colName = findCol(headers, ['full name', 'patient name', 'name'], 1, ['doctor', 'dentist']);
             const colPhone = findCol(headers, ['phone', 'mobile', 'contact'], 2);
             const colAddress = findCol(headers, ['address', 'place', 'location', 'city'], -1);
@@ -738,7 +744,8 @@
 
                 const name = safeCell(r, colName);
                 const phone = safeCell(r, colPhone);
-                const rawOp = colOp >= 0 ? safeCell(r, colOp) : '';
+                const rawOpPrimary = colOp >= 0 ? safeCell(r, colOp) : '';
+                const rawOp = rawOpPrimary || (colIdFallback >= 0 && colIdFallback !== colOp ? safeCell(r, colIdFallback) : '');
                 if (isDummyPatient(name, phone, rawOp)) continue;
 
                 const email = safeCell(r, colEmail);
@@ -797,7 +804,7 @@
                 const existing = patients.find(p => samePatientIdentity(p, { fullName: name, phone, opNumber: rawOp }));
                 if (existing) {
                     const isNewer = Boolean(ts && (!existing.latestVisit || ts >= existing.latestVisit));
-                    if (rawOp && (!existing.opNumber || isNewer)) existing.opNumber = rawOp;
+                    if (rawOp && !existing.opNumber) existing.opNumber = rawOp;
                     if (resolvedAddr && (!existing.address || isNewer)) existing.address = resolvedAddr;
                     if (email && (!existing.email || isNewer)) existing.email = email;
                     if (dob && (!existing.dob || isNewer)) existing.dob = dob;
@@ -924,7 +931,7 @@
                 patients.push(target);
             } else {
                 const srcIsNewer = Boolean(src.latestVisit && (!target.latestVisit || src.latestVisit >= target.latestVisit));
-                if (opNo && (!target.opNumber || srcIsNewer)) target.opNumber = opNo;
+                if (opNo && !target.opNumber) target.opNumber = opNo;
                 if ((src.address || src.email) && (!target.address || srcIsNewer)) target.address = src.address || src.email;
                 if ((src.email || src.address) && (!target.email || srcIsNewer)) target.email = src.email || src.address;
                 if (src.dob && (!target.dob || srcIsNewer)) target.dob = src.dob;
@@ -1036,7 +1043,22 @@
             }
         });
 
-        // 3. Cross-enrich invoices from patients & visits, and harvest missing visit invoices
+        // 3a. Backfill missing patient OP / address from Invoices sheet before enriching invoices
+        patients.forEach(p => {
+            if (p.opNumber && p.address) return;
+            const visitKeys = new Set(p.visits.map(v => cleanInvKey(v.invoiceNo)).filter(k => k && k !== 'sheet'));
+            const matchingInv = invoices.find(inv => {
+                const ik = cleanInvKey(inv.invoiceNo);
+                if (ik && visitKeys.has(ik)) return true;
+                return samePatientIdentity(p, { fullName: inv.fullName || inv.patientName, phone: inv.phone });
+            });
+            if (matchingInv) {
+                if (!p.opNumber && matchingInv.opNumber) p.opNumber = matchingInv.opNumber;
+                if (!p.address && matchingInv.address) p.address = matchingInv.address;
+            }
+        });
+
+        // 3b. Cross-enrich invoices from patients & visits, and harvest missing visit invoices
         patients.forEach(p => {
             p.visits.forEach(v => {
                 const vKey = cleanInvKey(v.invoiceNo);
@@ -1101,6 +1123,46 @@
         return { patients, invoices };
     }
 
+    function queuePendingRegistration(payload) {
+        if (!payload) return;
+        const list = readJsonStorage(STORAGE_KEYS.pendingSync, []);
+        const key = cleanInvKey(payload.invoiceNo || '') || `${payload.fullName || ''}_${payload.phone || ''}_${payload.timestamp || ''}`;
+        const idx = list.findIndex(item => {
+            const k = cleanInvKey(item.invoiceNo || '') || `${item.fullName || ''}_${item.phone || ''}_${item.timestamp || ''}`;
+            return k === key;
+        });
+        if (idx >= 0) list[idx] = payload;
+        else list.push(payload);
+        writeJsonStorage(STORAGE_KEYS.pendingSync, list.slice(-50));
+    }
+
+    async function flushPendingRegistrations() {
+        const list = readJsonStorage(STORAGE_KEYS.pendingSync, []);
+        if (!Array.isArray(list) || list.length === 0) return;
+        const remaining = [];
+        for (const item of list) {
+            try {
+                const res = await fetchWithTimeout(SCRIPT_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify(item)
+                }, 12000);
+                const txt = await res.text();
+                let json = null;
+                try { json = JSON.parse(txt); } catch (_) {}
+                if (json && json.status === 'success') {
+                    const retInv = json.invoice || {};
+                    if (retInv.opNumber) {
+                        upsertLocalPatient({ ...item, opNumber: retInv.opNumber }, { ...retInv, opNumber: retInv.opNumber });
+                    }
+                    continue;
+                }
+            } catch (_) {}
+            remaining.push(item);
+        }
+        writeJsonStorage(STORAGE_KEYS.pendingSync, remaining);
+    }
+
     async function syncAllFromCloud(options = {}) {
         const force = Boolean(options.force);
         const now = Date.now();
@@ -1112,6 +1174,7 @@
         }
 
         _lastSyncPromise = (async () => {
+            try { await flushPendingRegistrations(); } catch (_) {}
             const localPatients = readJsonStorage(STORAGE_KEYS.patients, []);
             const localInvoices = readJsonStorage(STORAGE_KEYS.invoices, []);
             const localAppointments = readJsonStorage(STORAGE_KEYS.appointments, []);
@@ -1630,9 +1693,12 @@ Thank you for choosing Manjaly Dental Care!
         isDummyAppointment,
         parseCustomCharges,
         samePatientIdentity,
+        normalizeOpKey,
         normalizeInvoiceRecord,
         upsertLocalInvoice,
         upsertLocalPatient,
+        queuePendingRegistration,
+        flushPendingRegistrations,
         readJsonStorage,
         writeJsonStorage,
         STORAGE_KEYS,

@@ -291,10 +291,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 const pDigits = C.digitsOnly(pPhone);
                 const pEmail = (p.email || p.address || '').toLowerCase();
                 const pOp = (p.opNumber || '').toLowerCase();
+                const pOpClean = pOp.replace(/[^a-z0-9]/g, '');
+                const qClean = query.replace(/[^a-z0-9]/g, '');
                 const pDoctor = (p.doctorConsulted || '').toLowerCase();
                 const pMed = (p.medicalHistory || '').toLowerCase();
 
                 matchQuery = pName.includes(query) || pPhone.includes(query) || pOp.includes(query) ||
+                    (qClean.length >= 2 && pOpClean.includes(qClean)) ||
                     pEmail.includes(query) || pDoctor.includes(query) || pMed.includes(query);
                 if (!matchQuery && queryDigits.length >= 3) {
                     matchQuery = pDigits.includes(queryDigits) || queryDigits.includes(pDigits);

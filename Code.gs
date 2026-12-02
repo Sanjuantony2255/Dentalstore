@@ -7,6 +7,7 @@
  *    via (Extensions > Apps Script), it automatically connects to your sheet. Leave SPREADSHEET_ID empty.
  * 2. Standalone script: If created at script.google.com, copy your Google Sheet ID
  *    from its URL (https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit) and paste below.
+ */
 var SPREADSHEET_ID = "1MuzymftW2wzDV5C-ljLKXHo_NyqK6Xxp-PlI7pqbhls";
 
 // CLINIC NOTIFICATION & GOOGLE CALENDAR EMAIL (Sanitized to prevent duplicate domain string)
@@ -186,23 +187,28 @@ function sendAppointmentNotificationEmail(apt, isReschedule) {
 }
 
 /**
- * Intelligent non-colliding column matcher
+ * Intelligent non-colliding column matcher (prioritizes primaryKeywords order)
  */
 function getHeaderColumnIndex(headersLower, primaryKeywords, excludeKeywords, defaultIndex) {
-  for (var c = 0; c < headersLower.length; c++) {
-    var h = headersLower[c];
-    var excluded = false;
-    if (excludeKeywords && excludeKeywords.length > 0) {
-      for (var e = 0; e < excludeKeywords.length; e++) {
-        if (h.indexOf(excludeKeywords[e]) !== -1) {
-          excluded = true;
-          break;
+  for (var k = 0; k < primaryKeywords.length; k++) {
+    var pk = primaryKeywords[k];
+    for (var c = 0; c < headersLower.length; c++) {
+      var h = headersLower[c];
+      var excluded = false;
+      if (excludeKeywords && excludeKeywords.length > 0) {
+        for (var e = 0; e < excludeKeywords.length; e++) {
+          if (h.indexOf(excludeKeywords[e]) !== -1) {
+            excluded = true;
+            break;
+          }
         }
       }
-    }
-    if (excluded) continue;
-    for (var k = 0; k < primaryKeywords.length; k++) {
-      if (h.indexOf(primaryKeywords[k]) !== -1) return c;
+      if (excluded) continue;
+      if (pk === 'id' || pk === 'op') {
+        if (h === pk || h.indexOf(pk + ' ') === 0 || h.indexOf(' ' + pk) !== -1) return c;
+      } else if (h.indexOf(pk) !== -1) {
+        return c;
+      }
     }
   }
   return defaultIndex;
@@ -299,7 +305,7 @@ function appendVisitRowMapped(sheet, data, headers) {
     var val = '';
     
     if (h.indexOf('time') !== -1) val = data.timestamp || '';
-    else if (h.indexOf('op') !== -1) val = data.opNumber || '';
+    else if (h === 'id' || h === 'op' || h.indexOf('op number') !== -1 || h.indexOf('op no') !== -1 || h.indexOf('opnum') !== -1 || h.indexOf('op#') !== -1 || h.indexOf('patient id') !== -1) val = data.opNumber || '';
     else if (h.indexOf('full') !== -1 || (h.indexOf('name') !== -1 && h.indexOf('doctor') === -1)) val = data.fullName || '';
     else if (h.indexOf('phone') !== -1 || h.indexOf('mobile') !== -1) val = data.phone ? "'" + data.phone.toString().trim() : '';
     else if (h.indexOf('address') !== -1) val = data.address || data.email || '';
@@ -340,7 +346,7 @@ function appendInvoiceRowMapped(sheet, data, driveUrl) {
     var ih = (headerValues[ic] || '').toString().toLowerCase().trim();
     var ival = '';
     if (ih.indexOf('invoice') !== -1 || ih.indexOf('bill') !== -1) ival = data.invoiceNo || '';
-    else if (ih.indexOf('op') !== -1) ival = data.opNumber || '';
+    else if (ih === 'op' || ih.indexOf('op number') !== -1 || ih.indexOf('op no') !== -1 || ih.indexOf('opnum') !== -1 || ih.indexOf('op#') !== -1 || ih.indexOf('patient id') !== -1) ival = data.opNumber || '';
     else if (ih.indexOf('time') !== -1 || ih.indexOf('date') !== -1) ival = data.timestamp || '';
     else if (ih.indexOf('patient') !== -1 || (ih.indexOf('name') !== -1 && ih.indexOf('doctor') === -1)) ival = data.fullName || data.name || data.patientName || '';
     else if (ih.indexOf('phone') !== -1 || ih.indexOf('mobile') !== -1) ival = phoneStr;
@@ -545,27 +551,36 @@ function handlePatientRegistration(ss, data) {
   var timestamp = data.timestamp || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd HH:mm:ss");
   var phoneStr = data.phone ? "'" + data.phone.toString().trim() : '';
 
-  // Intelligent OP Number lookup & preservation for returning patient
+  // Intelligent OP Number lookup & preservation for returning patient + unique OP generation
   var inputPhone = (data.phone || '').toString().trim();
   var inputPhoneDigits = extractDigits(inputPhone);
   var inputName = (data.fullName || data.name || '').toString().trim().toLowerCase().replace(/\s+/g, ' ');
-  var inputOp = (data.opNumber || '').toString().trim();
+  var inputOp = (data.opNumber || data.op || data.opNo || data.op_number || '').toString().trim();
+  var inputOpKey = inputOp.toLowerCase().replace(/[^a-z0-9]/g, '');
   var existingOpNumber = '';
+  var usedOpsMap = {};
+  var usedOpKeysMap = {};
+  var emptyOpTargets = [];
 
   var sheetsToCheck = [visitsSheet];
   var pSheet = ss.getSheetByName("Patients");
   if (pSheet && pSheet !== visitsSheet) sheetsToCheck.unshift(pSheet);
   var pvSheet = ss.getSheetByName("Patient_Visits");
   if (pvSheet && pvSheet !== visitsSheet && pvSheet !== pSheet) sheetsToCheck.push(pvSheet);
+  var invCheckSheet = ss.getSheetByName("Invoices");
+  if (invCheckSheet) sheetsToCheck.push(invCheckSheet);
 
-  for (var sIdx = 0; sIdx < sheetsToCheck.length && !existingOpNumber; sIdx++) {
+  for (var sIdx = 0; sIdx < sheetsToCheck.length; sIdx++) {
     var checkSheet = sheetsToCheck[sIdx];
+    var isInvCheck = (checkSheet === invCheckSheet);
     var existingRows = checkSheet.getDataRange().getValues();
     if (existingRows && existingRows.length > 1) {
       var sheetHeaders = existingRows[0].map(function(h) { return (h || '').toString().toLowerCase().trim(); });
-      var cName = getHeaderColumnIndex(sheetHeaders, ['full name', 'patient name', 'name', 'patient'], ['doctor', 'dentist'], 1);
-      var cPhone = getHeaderColumnIndex(sheetHeaders, ['phone', 'mobile', 'contact', 'cell'], [], 2);
-      var cOp = getHeaderColumnIndex(sheetHeaders, ['op number', 'op no', 'opnum', 'op#', 'op', 'patient id'], [], -1);
+      var cName = getHeaderColumnIndex(sheetHeaders, ['full name', 'patient name', 'name', 'patient'], ['doctor', 'dentist'], isInvCheck ? 2 : 1);
+      var cPhone = getHeaderColumnIndex(sheetHeaders, ['phone', 'mobile', 'contact', 'cell'], [], isInvCheck ? 3 : 2);
+      var cOp = getHeaderColumnIndex(sheetHeaders, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], ['option', 'copy', 'hospital', 'operation', 'stop'], -1);
+      var cIdCol = isInvCheck ? -1 : sheetHeaders.indexOf('id');
+      if (cOp === -1 && cIdCol !== -1) cOp = cIdCol;
 
       for (var r = 1; r < existingRows.length; r++) {
         var rowR = existingRows[r];
@@ -573,39 +588,71 @@ function handlePatientRegistration(ss, data) {
         var rowPhone = cPhone >= 0 && cPhone < rowR.length ? formatCellValue(rowR[cPhone]) : '';
         var rowPhoneDigits = extractDigits(rowPhone);
         var rowOp = cOp >= 0 && cOp < rowR.length ? formatCellValue(rowR[cOp]) : '';
-
-        if (!rowOp) continue;
-
-        // Match by OP directly
-        if (inputOp && rowOp && inputOp.toLowerCase() === rowOp.toLowerCase()) {
-          existingOpNumber = rowOp;
-          break;
+        var rowIdOp = (cIdCol >= 0 && cIdCol < rowR.length) ? formatCellValue(rowR[cIdCol]) : '';
+        if (!rowOp && rowIdOp) rowOp = rowIdOp;
+        if (rowOp) {
+          var ownerInfo = { name: rowName, phoneDigits: rowPhoneDigits };
+          usedOpsMap[rowOp.toLowerCase()] = ownerInfo;
+          var rKey = rowOp.toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (rKey) usedOpKeysMap[rKey] = ownerInfo;
         }
 
-        // Match by phone: 10-digit match is primary patient identity
         var phoneMatches = inputPhoneDigits && rowPhoneDigits && (inputPhoneDigits === rowPhoneDigits || (inputPhoneDigits.length >= 10 && rowPhoneDigits.length >= 10 && inputPhoneDigits.slice(-10) === rowPhoneDigits.slice(-10)));
         var nameMatches = inputName && rowName && (inputName === rowName || inputName.indexOf(rowName) !== -1 || rowName.indexOf(inputName) !== -1);
-        if (phoneMatches && (nameMatches || !inputName || !rowName)) {
-          existingOpNumber = rowOp;
-          break;
+        var opMatchesInput = Boolean(inputOp && rowOp && (inputOp.toLowerCase() === rowOp.toLowerCase() || (inputOpKey.length >= 2 && rowOp.toLowerCase().replace(/[^a-z0-9]/g, '') === inputOpKey)));
+        var sameCustomer = Boolean((phoneMatches && (nameMatches || !inputName || !rowName)) || (opMatchesInput && (!inputName || !rowName || nameMatches)));
+
+        if (sameCustomer) {
+          if (rowOp && !existingOpNumber) {
+            existingOpNumber = rowOp;
+          }
+          if (cOp >= 0 && !(cOp < rowR.length ? formatCellValue(rowR[cOp]) : '')) {
+            emptyOpTargets.push({ sheet: checkSheet, row: r + 1, col: cOp + 1 });
+          }
+          if (cIdCol >= 0 && cIdCol !== cOp && !rowIdOp) {
+            emptyOpTargets.push({ sheet: checkSheet, row: r + 1, col: cIdCol + 1 });
+          }
         }
       }
     }
   }
 
-  // OP Number Resolution: preserve the established OP for returning patient
+  // OP Number Resolution: preserve established fixed OP for returning customer, or ensure unique OP for new customer
   if (existingOpNumber) {
     data.opNumber = existingOpNumber;
   } else if (inputOp && inputOp.length > 0) {
-    // Keep an explicitly entered OP when no matching registered identity was found.
-    data.opNumber = inputOp;
-  } else if (!data.opNumber || data.opNumber.toString().trim() === '') {
-    // Auto-generate standard clinic OP number.
-    var randomCode = Math.floor(1000 + Math.random() * 9000);
+    var opOwner = usedOpsMap[inputOp.toLowerCase()] || (inputOpKey ? usedOpKeysMap[inputOpKey] : null);
+    var opBelongsToOther = opOwner &&
+      !(inputPhoneDigits && opOwner.phoneDigits && inputPhoneDigits.slice(-10) === opOwner.phoneDigits.slice(-10)) &&
+      !(inputName && opOwner.name && (inputName === opOwner.name || inputName.indexOf(opOwner.name) !== -1 || opOwner.name.indexOf(inputName) !== -1));
+    if (!opBelongsToOther) {
+      data.opNumber = inputOp;
+    } else {
+      data.opNumber = '';
+    }
+  }
+  if (!data.opNumber || data.opNumber.toString().trim() === '') {
     var pfx = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyMM");
-    data.opNumber = 'OP-' + pfx + '-' + randomCode;
+    var baseSeq = Math.floor(1000 + Math.random() * 9000);
+    for (var attempt = 0; attempt < 50; attempt++) {
+      var cand = 'OP-' + pfx + '-' + (baseSeq + attempt);
+      if (!usedOpsMap[cand.toLowerCase()]) {
+        data.opNumber = cand;
+        break;
+      }
+    }
+    if (!data.opNumber) {
+      data.opNumber = 'OP-' + pfx + '-' + new Date().getTime().toString().slice(-5);
+    }
   } else {
     data.opNumber = data.opNumber.toString().trim();
+  }
+
+  // Backfill fixed OP onto older empty-OP rows belonging to this same customer
+  for (var bt = 0; bt < emptyOpTargets.length; bt++) {
+    try {
+      emptyOpTargets[bt].sheet.getRange(emptyOpTargets[bt].row, emptyOpTargets[bt].col).setValue(data.opNumber);
+    } catch (bfErr) {}
   }
 
   var consultation = parseFloat(data.consultationCharge) || 0;
@@ -1384,7 +1431,7 @@ function doGet(e) {
     }
 
     // 2. Search Patient Records & All Past Invoices
-    if (action === 'search') {
+    if (action === 'search' || action === 'searchPatients') {
       return handleSearchPatient(ss, e.parameter);
     }
 
@@ -1535,7 +1582,7 @@ function handleGetAppointments(ss, params) {
  * Handle Patient Search with both Visit History & All Recorded Invoices
  */
 function handleSearchPatient(ss, params) {
-  var query = (params.query || '').toString().trim();
+  var query = (params.query || params.q || '').toString().trim();
   var isWildcard = (!query || query === '*' || query === 'all');
 
   var visitsSheet = getVisitsSheet(ss);
@@ -1547,6 +1594,8 @@ function handleSearchPatient(ss, params) {
   var visits = [];
   var matchedPhones = {};
   var matchedNames = {};
+  var matchedOps = {};
+  var queryOpClean = queryLower.replace(/[^a-z0-9]/g, '');
 
   if (visitData && visitData.length > 1) {
     // Dynamic header column map
@@ -1578,7 +1627,9 @@ function handleSearchPatient(ss, params) {
     var colPayment = getHeaderColumnIndex(headersLower, ['payment', 'mode'], [], 14);
     var colInvoice = getHeaderColumnIndex(headersLower, ['invoice no', 'invoice number', 'invoice'], ['drive', 'url', 'file'], 15);
     var colDrive = getHeaderColumnIndex(headersLower, ['drive', 'url', 'link', 'file'], [], 16);
-    var colOp = getHeaderColumnIndex(headersLower, ['op number', 'op no', 'opnum', 'op#', 'op', 'patient id'], [], -1);
+    var colOp = getHeaderColumnIndex(headersLower, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], ['option', 'copy', 'hospital', 'operation', 'stop'], -1);
+    var colIdFallback = headersLower.indexOf('id');
+    if (colOp === -1) colOp = colIdFallback;
 
     var getRowVal = function(row, colIdx) {
       if (colIdx >= 0 && colIdx < row.length) {
@@ -1598,7 +1649,10 @@ function handleSearchPatient(ss, params) {
       var email = getRowVal(row, colEmail).toLowerCase();
       var invNo = getRowVal(row, colInvoice).toLowerCase();
       var docName = getRowVal(row, colDoctor).toLowerCase();
-      var opVal = colOp !== -1 ? getRowVal(row, colOp).toLowerCase().trim() : '';
+      var rowOpVal = colOp !== -1 ? getRowVal(row, colOp) : '';
+      if (!rowOpVal && colIdFallback !== -1 && colIdFallback !== colOp) rowOpVal = getRowVal(row, colIdFallback);
+      var opVal = rowOpVal.toLowerCase().trim();
+      var opClean = opVal.replace(/[^a-z0-9]/g, '');
 
       var matched = isWildcard;
       if (!matched) {
@@ -1606,15 +1660,16 @@ function handleSearchPatient(ss, params) {
         else if (phoneLower && phoneLower.indexOf(queryLower) !== -1) matched = true;
         else if (queryDigits.length >= 4 && phoneDigits && (phoneDigits.indexOf(queryDigits) !== -1 || queryDigits.indexOf(phoneDigits) !== -1)) matched = true;
         else if (queryDigits10.length >= 4 && phoneDigits && (phoneDigits.indexOf(queryDigits10) !== -1 || queryDigits10.indexOf(phoneDigits) !== -1)) matched = true;
-        else if (opVal && (opVal.indexOf(queryLower) !== -1 || queryLower.indexOf(opVal) !== -1)) matched = true;
+        else if (opVal && (opVal.indexOf(queryLower) !== -1 || queryLower.indexOf(opVal) !== -1 || (queryOpClean.length >= 2 && opClean.length >= 2 && (opClean.indexOf(queryOpClean) !== -1 || queryOpClean.indexOf(opClean) !== -1)))) matched = true;
         else if (invNo && (invNo.indexOf(queryLower) !== -1 || queryLower.indexOf(invNo) !== -1)) matched = true;
         else if (email && email.indexOf(queryLower) !== -1) matched = true;
         else if (docName && docName.indexOf(queryLower) !== -1) matched = true;
       }
 
       if (matched) {
-        matchedPhones[phoneDigits] = true;
-        matchedNames[name] = true;
+        if (phoneDigits) matchedPhones[phoneDigits] = true;
+        if (name) matchedNames[name] = true;
+        if (opVal) matchedOps[opVal] = true;
 
         var docVal = getRowVal(row, colDoctor);
         if (docVal.toLowerCase().indexOf('consulting specialist') !== -1) docVal = '';
@@ -1663,7 +1718,7 @@ function handleSearchPatient(ss, params) {
           address: getRowVal(row, colEmail),
           dob: getRowVal(row, colDob),
           age: getRowVal(row, colDob),
-          opNumber: colOp !== -1 ? getRowVal(row, colOp) : '',
+          opNumber: rowOpVal,
           gender: getRowVal(row, colGender),
           medicalHistory: getRowVal(row, colMedical),
           diseaseHistory: getRowVal(row, colDisease),
@@ -1699,7 +1754,7 @@ function handleSearchPatient(ss, params) {
         }
 
         var colInvNo = getHeaderColumnIndex(invHeadersLower, ['invoice no', 'invoice number', 'invoice', 'bill'], [], 0);
-        var colOp = getHeaderColumnIndex(invHeadersLower, ['op number', 'op no', 'opnum', 'op#', 'op'], [], -1);
+        var colOp = getHeaderColumnIndex(invHeadersLower, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], ['option', 'copy', 'hospital', 'operation', 'stop'], -1);
         var colTime = getHeaderColumnIndex(invHeadersLower, ['time', 'date'], [], -1);
         var colName = getHeaderColumnIndex(invHeadersLower, ['patient name', 'full name', 'patient', 'name'], ['doctor'], -1);
         var colPhone = getHeaderColumnIndex(invHeadersLower, ['phone', 'mobile', 'contact'], [], -1);
@@ -1751,12 +1806,13 @@ function handleSearchPatient(ss, params) {
 
           var invPatName = rowName.toLowerCase();
           var invPhoneDigits = extractDigits(rowPhone);
-          var invOpLower = rowOp.toLowerCase();
+          var invOpLower = rowOp.toLowerCase().trim();
+          var invOpClean = invOpLower.replace(/[^a-z0-9]/g, '');
 
           var invMatch = false;
-          if (matchedPhones[invPhoneDigits] || matchedNames[invPatName]) {
+          if ((invPhoneDigits && matchedPhones[invPhoneDigits]) || (invPatName && matchedNames[invPatName]) || (invOpLower && matchedOps[invOpLower])) {
             invMatch = true;
-          } else if (invPatName.indexOf(queryLower) !== -1 || (invOpLower && (invOpLower.indexOf(queryLower) !== -1 || queryLower.indexOf(invOpLower) !== -1)) || (queryDigits.length >= 4 && (invPhoneDigits.indexOf(queryDigits) !== -1 || queryDigits.indexOf(invPhoneDigits) !== -1)) || (queryDigits10.length >= 4 && (invPhoneDigits.indexOf(queryDigits10) !== -1 || queryDigits10.indexOf(invPhoneDigits) !== -1)) || (iNoLower && (iNoLower.indexOf(queryLower) !== -1 || queryLower.indexOf(iNoLower) !== -1))) {
+          } else if (invPatName.indexOf(queryLower) !== -1 || (invOpLower && (invOpLower.indexOf(queryLower) !== -1 || queryLower.indexOf(invOpLower) !== -1 || (queryOpClean.length >= 2 && invOpClean.length >= 2 && (invOpClean.indexOf(queryOpClean) !== -1 || queryOpClean.indexOf(invOpClean) !== -1)))) || (queryDigits.length >= 4 && (invPhoneDigits.indexOf(queryDigits) !== -1 || queryDigits.indexOf(invPhoneDigits) !== -1)) || (queryDigits10.length >= 4 && (invPhoneDigits.indexOf(queryDigits10) !== -1 || queryDigits10.indexOf(invPhoneDigits) !== -1)) || (iNoLower && (iNoLower.indexOf(queryLower) !== -1 || queryLower.indexOf(iNoLower) !== -1))) {
             invMatch = true;
           }
 
@@ -1991,7 +2047,9 @@ function handleGetPatients(ss) {
       }
 
       var colTimestamp = getHeaderColumnIndex(headersLower, ['time', 'date', 'visit date', 'registered'], [], 0);
-      var colOp = getHeaderColumnIndex(headersLower, ['op number', 'op no', 'opnum', 'op#', 'op', 'patient id'], [], -1);
+      var colOp = getHeaderColumnIndex(headersLower, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], ['option', 'copy', 'hospital', 'operation', 'stop'], -1);
+      var colIdFallback = headersLower.indexOf('id');
+      if (colOp === -1) colOp = colIdFallback;
       var colName = getHeaderColumnIndex(headersLower, ['full name', 'patient name', 'name', 'patient'], ['doctor', 'dentist'], 1);
       var colPhone = getHeaderColumnIndex(headersLower, ['phone', 'mobile', 'contact', 'cell'], [], 2);
       var colEmail = getHeaderColumnIndex(headersLower, ['email', 'mail', 'address', 'place', 'location', 'city'], [], 3);
@@ -2026,6 +2084,9 @@ function handleGetPatients(ss) {
         var rawName = getRowVal(row, colName).trim();
         var rawPhone = getRowVal(row, colPhone).trim();
         var rawOp = colOp !== -1 ? getRowVal(row, colOp).trim() : '';
+        if (!rawOp && colIdFallback !== -1 && colIdFallback !== colOp) {
+          rawOp = getRowVal(row, colIdFallback).trim();
+        }
         var rawDob = getRowVal(row, colDob).trim();
         if (!rawName && !rawPhone && !rawOp) continue;
 
@@ -2180,7 +2241,7 @@ function handleGetPatients(ss) {
         }
 
         var colInvNo = getHeaderColumnIndex(invHeadersLower, ['invoice no', 'invoice number', 'invoice', 'bill'], [], 0);
-        var colOp = getHeaderColumnIndex(invHeadersLower, ['op number', 'op no', 'opnum', 'op#', 'op'], [], -1);
+        var colOp = getHeaderColumnIndex(invHeadersLower, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], ['option', 'copy', 'hospital', 'operation', 'stop'], -1);
         var colTime = getHeaderColumnIndex(invHeadersLower, ['time', 'date'], [], -1);
         var colName = getHeaderColumnIndex(invHeadersLower, ['patient name', 'full name', 'patient', 'name'], ['doctor'], -1);
         var colPhone = getHeaderColumnIndex(invHeadersLower, ['phone', 'mobile', 'contact'], [], -1);
@@ -2271,6 +2332,7 @@ function handleGetPatients(ss) {
           };
 
           if (invKey && patientsMap[invKey]) {
+            if (!patientsMap[invKey].opNumber && iOp) patientsMap[invKey].opNumber = iOp;
             if (patientsMap[invKey].opNumber) invObj.opNumber = patientsMap[invKey].opNumber;
             if (!invObj.address && patientsMap[invKey].address) invObj.address = patientsMap[invKey].address;
             if ((!invObj.treatment || invObj.treatment === 'Dental Treatment & Procedure') && (patientsMap[invKey].diseaseHistory || patientsMap[invKey].medicalHistory)) {
@@ -2279,7 +2341,12 @@ function handleGetPatients(ss) {
             patientsMap[invKey].invoices.push(invObj);
           } else {
             for (var pK in patientsMap) {
-              if ((iDigits && extractDigits(patientsMap[pK].phone) === iDigits) || (invCleanName && (patientsMap[pK].fullName.toLowerCase().trim() === invCleanName || invCleanName.indexOf(patientsMap[pK].fullName.toLowerCase().trim()) !== -1 || patientsMap[pK].fullName.toLowerCase().trim().indexOf(invCleanName) !== -1))) {
+              var pOpMatch = iOp && patientsMap[pK].opNumber && iOp.toLowerCase() === patientsMap[pK].opNumber.toLowerCase();
+              var pPhoneMatch = iDigits && extractDigits(patientsMap[pK].phone) === iDigits;
+              var pNameVal = (patientsMap[pK].fullName || '').toLowerCase().trim();
+              var pNameMatch = invCleanName && pNameVal && (pNameVal === invCleanName || invCleanName.indexOf(pNameVal) !== -1 || pNameVal.indexOf(invCleanName) !== -1);
+              if (pOpMatch || (pPhoneMatch && pNameMatch) || (!iDigits && pNameMatch)) {
+                if (!patientsMap[pK].opNumber && iOp) patientsMap[pK].opNumber = iOp;
                 if (patientsMap[pK].opNumber) invObj.opNumber = patientsMap[pK].opNumber;
                 if (!invObj.address && patientsMap[pK].address) invObj.address = patientsMap[pK].address;
                 if ((!invObj.treatment || invObj.treatment === 'Dental Treatment & Procedure') && (patientsMap[pK].diseaseHistory || patientsMap[pK].medicalHistory)) {

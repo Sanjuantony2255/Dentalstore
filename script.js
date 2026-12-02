@@ -550,7 +550,9 @@ document.addEventListener('DOMContentLoaded', () => {
             );
             const exactName = Boolean(nameVal && cName && cName === nameVal);
             const partialName = Boolean(nameVal.length >= 2 && cName && (cName.includes(nameVal) || nameVal.includes(cName)));
-            const opMatches = Boolean(opVal && cOp && cOp.toLowerCase() === opVal);
+            const opKey = C.normalizeOpKey(opVal);
+            const cOpKey = C.normalizeOpKey(cOp);
+            const opMatches = Boolean(opVal && cOp && (cOp.toLowerCase() === opVal || (opKey.length >= 2 && cOpKey === opKey)));
 
             let score = 0;
             if (requireNameAndPhone) {
@@ -667,11 +669,13 @@ document.addEventListener('DOMContentLoaded', () => {
     async function handleCheckPatientClick() {
         const rawName = fullNameInput ? fullNameInput.value.trim() : '';
         const rawPhone = phoneInput ? phoneInput.value.trim() : '';
+        const rawOp = opNumberInput ? opNumberInput.value.trim() : '';
         const phoneDigits = C.digitsOnly(rawPhone);
+        const opOnlyLookup = Boolean(rawOp.length >= 3 && rawName.length === 0 && phoneDigits.length === 0);
 
-        if (rawName.length < 2 || phoneDigits.length < 6) {
-            setCheckPatientStatus('Please enter both Full Name and Phone Number first to check the patient.', 'warning');
-            showToast('Enter Name & Phone', 'Please type Full Name and Phone Number before checking.', 'error');
+        if (!opOnlyLookup && (rawName.length < 2 || phoneDigits.length < 6)) {
+            setCheckPatientStatus('Please enter both Full Name and Phone Number (or OP Number) first to check the patient.', 'warning');
+            showToast('Enter Name & Phone', 'Please type Full Name and Phone Number (or OP Number) before checking.', 'error');
             if (rawName.length < 2 && fullNameInput) fullNameInput.focus();
             else if (phoneInput) phoneInput.focus();
             return;
@@ -682,12 +686,15 @@ document.addEventListener('DOMContentLoaded', () => {
         setCheckPatientStatus('Checking Google Sheet for matching patient record...', 'loading');
 
         try {
-            const match = await lookupPatientFromSheet(rawName, rawPhone, '', {
-                requireNameAndPhone: true,
+            const match = await lookupPatientFromSheet(rawName, rawPhone, rawOp, {
+                requireNameAndPhone: !opOnlyLookup,
                 forceCloud: true
             });
 
             if (match) {
+                if (phoneInput && !phoneInput.value.trim() && match.phone) {
+                    phoneInput.value = match.phone;
+                }
                 const filled = applyMatchedPatientFields(match, { overwrite: true });
                 const filledParts = [];
                 if (filled.hasOp) filledParts.push(`OP No: ${match.opNumber}`);
@@ -764,6 +771,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if (opNumberInput) {
         opNumberInput.addEventListener('input', () => {
             delete opNumberInput.dataset.autoFilled;
+        });
+        opNumberInput.addEventListener('blur', () => {
+            if (opNumberInput.value.trim().length >= 3 && (!phoneInput || C.digitsOnly(phoneInput.value).length < 10)) {
+                checkAndFillExistingOpNumber();
+            }
         });
     }
 
@@ -868,29 +880,55 @@ document.addEventListener('DOMContentLoaded', () => {
         data.age = (data.age || '').toString().trim();
         if (data.age) data.dob = `${data.age} yrs`;
 
-        // Resolve OP Number preserving an explicitly entered OP before cached directory lookup
+        // Resolve OP Number enforcing uniqueness per customer and preserving fixed OP for existing customers
         const rawName = (data.fullName || '').trim().toLowerCase().replace(/\s+/g, ' ');
         const rawPhone10 = C.last10Digits(data.phone);
         const enteredOp = opNumberInput ? opNumberInput.value.trim() : '';
         const wasAutoFilledOp = Boolean(opNumberInput && opNumberInput.dataset.autoFilled === 'true');
-        let existingMatchOp = null;
+        const allKnown = [...C.readJsonStorage(C.STORAGE_KEYS.patients, []), ...(cachedDirectoryPatients || [])];
 
+        let matchedPatient = null;
         if (rawPhone10.length >= 10 || rawName.length >= 2) {
-            const allKnown = [...C.readJsonStorage(C.STORAGE_KEYS.patients, []), ...(cachedDirectoryPatients || [])];
-            const found = allKnown.find(p => C.samePatientIdentity(p, { fullName: data.fullName, phone: data.phone, opNumber: data.opNumber }));
-            if (found && found.opNumber) existingMatchOp = found.opNumber;
+            matchedPatient = allKnown.find(p => C.samePatientIdentity(p, { fullName: data.fullName, phone: data.phone }));
         }
 
-        if (enteredOp && !wasAutoFilledOp) {
-            data.opNumber = enteredOp;
-        } else if (existingMatchOp) {
-            data.opNumber = existingMatchOp;
+        if (enteredOp) {
+            const normEnteredOp = enteredOp.toLowerCase().replace(/[^a-z0-9]/g, '');
+            const opOwner = allKnown.find(p => {
+                const pOp = String(p.opNumber || '').trim();
+                if (!pOp) return false;
+                return pOp.toLowerCase() === enteredOp.toLowerCase() ||
+                    (normEnteredOp.length >= 2 && pOp.toLowerCase().replace(/[^a-z0-9]/g, '') === normEnteredOp);
+            });
+            if (opOwner && !C.samePatientIdentity(opOwner, { fullName: data.fullName, phone: data.phone })) {
+                const ownerName = opOwner.fullName || opOwner.name || 'another patient';
+                showToast('Duplicate OP Number', `OP "${enteredOp}" is already assigned to ${ownerName}. OP Number must be unique per customer.`, 'error');
+                showMessage(`OP Number "${enteredOp}" already belongs to ${ownerName}. Please enter a unique OP Number.`, 'error');
+                submitBtn.disabled = false;
+                btnText.style.display = 'block';
+                btnLoader.style.display = 'none';
+                return;
+            }
+            if (!matchedPatient && opOwner) matchedPatient = opOwner;
+        }
+
+        if (matchedPatient && matchedPatient.opNumber) {
+            data.opNumber = String(matchedPatient.opNumber).trim();
         } else if (enteredOp) {
             data.opNumber = enteredOp;
         } else {
-            const randomCode = Math.floor(1000 + Math.random() * 9000);
+            const usedOps = new Set(allKnown.map(p => String(p.opNumber || '').trim().toLowerCase()).filter(Boolean));
             const prefix = `${now.getFullYear().toString().slice(-2)}${pad(now.getMonth() + 1)}`;
-            data.opNumber = `OP-${prefix}-${randomCode}`;
+            const baseCode = Math.floor(1000 + Math.random() * 9000);
+            let chosenOp = '';
+            for (let attempt = 0; attempt < 50; attempt++) {
+                const cand = `OP-${prefix}-${baseCode + attempt}`;
+                if (!usedOps.has(cand.toLowerCase())) {
+                    chosenOp = cand;
+                    break;
+                }
+            }
+            data.opNumber = chosenOp || `OP-${prefix}-${Date.now().toString().slice(-5)}`;
         }
         if (opNumberInput) opNumberInput.value = data.opNumber;
 
@@ -980,9 +1018,11 @@ document.addEventListener('DOMContentLoaded', () => {
             if (result && result.status === 'success') {
                 syncedOnline = true;
                 const returnedInv = result.invoice || {};
-                const finalOp = (!wasAutoFilledOp && enteredOp)
-                    ? enteredOp
-                    : ((returnedInv.opNumber && String(returnedInv.opNumber).trim()) || data.opNumber);
+                const finalOp = (matchedPatient && matchedPatient.opNumber)
+                    ? String(matchedPatient.opNumber).trim()
+                    : ((!wasAutoFilledOp && enteredOp)
+                        ? enteredOp
+                        : ((returnedInv.opNumber && String(returnedInv.opNumber).trim()) || data.opNumber));
                 data.opNumber = finalOp;
                 localInvoice = C.normalizeInvoiceRecord({
                     ...localInvoice,
@@ -992,9 +1032,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     driveDownloadUrl: returnedInv.driveDownloadUrl || ''
                 });
                 C.upsertLocalPatient(data, localInvoice);
+                cachedDirectoryPatients = C.getCachedSnapshot().patients || cachedDirectoryPatients;
             }
         } catch (err) {
             console.warn('Cloud sync fallback to local:', err);
+        }
+
+        if (!syncedOnline) {
+            C.queuePendingRegistration(data);
+            cachedDirectoryPatients = C.getCachedSnapshot().patients || cachedDirectoryPatients;
         }
 
         currentInvoiceData = localInvoice;
