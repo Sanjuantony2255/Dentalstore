@@ -213,6 +213,19 @@ class StorageService extends ChangeNotifier {
     }
   }
 
+  /// Clears all local clinic records (used after Admin Force Delete All).
+  Future<void> clearAllDataLocally() async {
+    _patients.clear();
+    _appointments.clear();
+    _invoices.clear();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('manjaly_pending_registrations');
+    } catch (_) {}
+    await _persist();
+    notifyListeners();
+  }
+
   /// Syncs app state directly with connected Google Sheet cloud database
   Future<bool> syncWithCloud() async {
     try {
@@ -222,6 +235,32 @@ class StorageService extends ChangeNotifier {
       final cloudAppointments = data['appointments'] as List<Appointment>? ?? [];
       final cloudInvoices = data['invoices'] as List<Invoice>? ?? [];
       final cloudInventory = data['inventory'] as List<InventoryItem>? ?? [];
+      final bool patientsCloudOk = data['patientsCloudOk'] == true;
+      final bool appointmentsCloudOk = data['appointmentsCloudOk'] == true;
+      final bool invoicesCloudOk = data['invoicesCloudOk'] == true;
+
+      // Load any still-unsynced offline registrations so they are not lost while offline
+      final List<Patient> pendingPatients = [];
+      final List<Invoice> pendingInvoices = [];
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final rawPending = prefs.getString('manjaly_pending_registrations');
+        if (rawPending != null && rawPending.isNotEmpty) {
+          final decoded = jsonDecode(rawPending);
+          if (decoded is List) {
+            for (final item in decoded) {
+              if (item is Map) {
+                if (item['patient'] is Map) {
+                  pendingPatients.add(Patient.fromJson(Map<String, dynamic>.from(item['patient'] as Map)));
+                }
+                if (item['invoice'] is Map) {
+                  pendingInvoices.add(Invoice.fromJson(Map<String, dynamic>.from(item['invoice'] as Map)));
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {}
 
       // Purge any dummy data
       _patients.removeWhere((p) => isDummyPatient(p.name, p.phone, p.id));
@@ -231,166 +270,76 @@ class StorageService extends ChangeNotifier {
       // Helper function to clean invoice ID for reliable matching
       String cleanInvId(String s) => s.trim().toLowerCase().replaceAll(RegExp(r'^inv-'), '');
 
-      // Sync Patients from Google Sheet - merge cloud records while preserving local OP/details/visits when cloud lacks them
-      final existingLocal = List<Patient>.from(_patients);
-      final matchedLocalIds = <String>{};
-      final mergedPatients = <Patient>[];
-
-      for (final cp in cloudPatients) {
-        final localMatch = existingLocal.where((p) =>
-          (p.id.isNotEmpty && cp.id.isNotEmpty && p.id == cp.id) ||
-          ApiService.samePatientIdentity(p, name: cp.name, phone: cp.phone, opNumber: cp.opNumber)
-        ).toList();
-
-        if (localMatch.isNotEmpty) {
-          final loc = localMatch.firstWhere(
-            (m) => m.opNumber.trim().isNotEmpty,
-            orElse: () => localMatch.first,
-          );
-          for (final lm in localMatch) {
-            matchedLocalIds.add(lm.id);
-          }
-          final mergedVisits = List<VisitRecord>.from(cp.visits);
-          for (final lm in localMatch) {
-            for (final lv in lm.visits) {
-              final lClean = cleanInvId(lv.invoiceId);
-              final alreadyPresent = mergedVisits.any((cv) {
-                final cClean = cleanInvId(cv.invoiceId);
-                if (lClean.isNotEmpty && cClean.isNotEmpty) return lClean == cClean;
-                return cv.date == lv.date && cv.doctor == lv.doctor && cv.notes == lv.notes && (cv.amount - lv.amount).abs() < 0.01;
-              });
-              if (!alreadyPresent) mergedVisits.add(lv);
+      if (patientsCloudOk) {
+        final mergedPatients = List<Patient>.from(cloudPatients);
+        for (final pp in pendingPatients) {
+          final exIdx = mergedPatients.indexWhere((p) =>
+              ApiService.samePatientIdentity(p, name: pp.name, phone: pp.phone, opNumber: pp.opNumber));
+          if (exIdx >= 0) {
+            final ex = mergedPatients[exIdx];
+            final mergedVisits = List<VisitRecord>.from(ex.visits);
+            for (final pv in pp.visits) {
+              final pClean = cleanInvId(pv.invoiceId);
+              if (!mergedVisits.any((v) => pClean.isNotEmpty && cleanInvId(v.invoiceId) == pClean)) {
+                mergedVisits.insert(0, pv);
+              }
             }
-          }
-          mergedPatients.add(Patient(
-            id: cp.id.isNotEmpty ? cp.id : loc.id,
-            opNumber: cp.opNumber.isNotEmpty ? cp.opNumber : loc.opNumber,
-            name: cp.name.isNotEmpty ? cp.name : loc.name,
-            phone: cp.phone.isNotEmpty ? cp.phone : loc.phone,
-            dob: cp.dob.isNotEmpty ? cp.dob : loc.dob,
-            age: cp.age > 0 ? cp.age : loc.age,
-            address: cp.address.isNotEmpty ? cp.address : loc.address,
-            gender: cp.gender.isNotEmpty ? cp.gender : loc.gender,
-            doctor: cp.doctor.isNotEmpty ? cp.doctor : loc.doctor,
-            registrationDate: cp.registrationDate.isNotEmpty ? cp.registrationDate : loc.registrationDate,
-            totalVisits: mergedVisits.isNotEmpty ? mergedVisits.length : cp.totalVisits,
-            totalBilled: cp.totalBilled > 0 ? cp.totalBilled : loc.totalBilled,
-            visits: mergedVisits,
-          ));
-        } else {
-          mergedPatients.add(cp);
-        }
-      }
-
-      for (final loc in existingLocal) {
-        if (!matchedLocalIds.contains(loc.id)) {
-          mergedPatients.insert(0, loc);
-        }
-      }
-
-      _patients.clear();
-      _patients.addAll(mergedPatients);
-
-      // Sync Appointments from Google Sheet while preserving local OP numbers
-      final prevAppointments = List<Appointment>.from(_appointments);
-      final localCreated = prevAppointments.where((a) => a.id.startsWith('APT-LOCAL-')).toList();
-      _appointments.clear();
-      for (final ca in cloudAppointments) {
-        String aptOp = ca.opNumber;
-        if (aptOp.isEmpty) {
-          final prevIdx = prevAppointments.indexWhere((pa) => pa.id == ca.id);
-          if (prevIdx >= 0 && prevAppointments[prevIdx].opNumber.isNotEmpty) {
-            aptOp = prevAppointments[prevIdx].opNumber;
+            mergedPatients[exIdx] = ex.copyWith(
+              opNumber: ex.opNumber.isNotEmpty ? ex.opNumber : pp.opNumber,
+              totalVisits: mergedVisits.length,
+              visits: mergedVisits,
+            );
           } else {
+            mergedPatients.insert(0, pp);
+          }
+        }
+        _patients.clear();
+        _patients.addAll(mergedPatients);
+      }
+
+      if (appointmentsCloudOk) {
+        final prevAppointments = List<Appointment>.from(_appointments);
+        final localCreated = prevAppointments.where((a) => a.id.startsWith('APT-LOCAL-')).toList();
+        _appointments.clear();
+        for (final ca in cloudAppointments) {
+          String aptOp = ca.opNumber;
+          if (aptOp.isEmpty) {
             final pMatch = _patients.where((p) => ApiService.samePatientIdentity(p, name: ca.patientName, phone: ca.phone));
             if (pMatch.isNotEmpty && pMatch.first.opNumber.isNotEmpty) {
               aptOp = pMatch.first.opNumber;
             }
           }
+          _appointments.add(aptOp != ca.opNumber
+              ? Appointment(
+                  id: ca.id,
+                  opNumber: aptOp,
+                  patientName: ca.patientName,
+                  phone: ca.phone,
+                  doctor: ca.doctor,
+                  date: ca.date,
+                  timeSlot: ca.timeSlot,
+                  reason: ca.reason,
+                  status: ca.status,
+                  notes: ca.notes,
+                )
+              : ca);
         }
-        _appointments.add(aptOp != ca.opNumber
-            ? Appointment(
-                id: ca.id,
-                opNumber: aptOp,
-                patientName: ca.patientName,
-                phone: ca.phone,
-                doctor: ca.doctor,
-                date: ca.date,
-                timeSlot: ca.timeSlot,
-                reason: ca.reason,
-                status: ca.status,
-                notes: ca.notes,
-              )
-            : ca);
-      }
-      for (final loc in localCreated) {
-        if (!_appointments.any((a) => a.id == loc.id)) {
-          _appointments.insert(0, loc);
-        }
-      }
-
-      // Sync Invoices from Google Sheet while preserving and enriching all local invoices
-      final mergedInvoices = <Invoice>[];
-      final processedLocalIds = <String>{};
-
-      for (final ci in cloudInvoices) {
-        final cCleanId = cleanInvId(ci.id);
-        final localIdx = _invoices.indexWhere((li) {
-          final lCleanId = cleanInvId(li.id);
-          return (cCleanId.isNotEmpty && lCleanId == cCleanId) ||
-                 (ci.id.isNotEmpty && li.id.trim().toLowerCase() == ci.id.trim().toLowerCase());
-        });
-
-        if (localIdx >= 0) {
-          final li = _invoices[localIdx];
-          processedLocalIds.add(li.id);
-
-          final resolvedConsult = ci.consultationCharge > 0 ? ci.consultationCharge : li.consultationCharge;
-          final resolvedXray = ci.xrayCharge > 0 ? ci.xrayCharge : li.xrayCharge;
-          final resolvedPharm = ci.pharmacyCharge > 0 ? ci.pharmacyCharge : li.pharmacyCharge;
-          final resolvedCustoms = ci.customCharges.isNotEmpty ? ci.customCharges : li.customCharges;
-          final resolvedCustomSum = resolvedCustoms.fold<double>(0.0, (s, c) => s + c.amount);
-          final resolvedTotal = ci.totalAmount > 0 ? ci.totalAmount : li.totalAmount;
-          final knownSum = resolvedConsult + resolvedXray + resolvedPharm + resolvedCustomSum;
-          double resolvedTreatmentCharge = ci.treatmentCharge > 0 ? ci.treatmentCharge : li.treatmentCharge;
-          if (knownSum >= resolvedTotal) {
-            resolvedTreatmentCharge = 0.0;
-          } else {
-            resolvedTreatmentCharge = resolvedTotal - knownSum;
+        for (final loc in localCreated) {
+          if (!_appointments.any((a) => a.id == loc.id)) {
+            _appointments.insert(0, loc);
           }
-
-          // Merge preserving canonical cloud data while keeping any rich local entries
-          mergedInvoices.add(Invoice(
-            id: ci.id.isNotEmpty ? ci.id : li.id,
-            patientName: ci.patientName.isNotEmpty ? ci.patientName : li.patientName,
-            phone: ci.phone.isNotEmpty ? ci.phone : li.phone,
-            doctor: ci.doctor.isNotEmpty && !ci.doctor.contains('Attending')
-                ? ci.doctor
-                : (li.doctor.isNotEmpty && !li.doctor.contains('Attending') ? li.doctor : ci.doctor),
-            date: ci.date.isNotEmpty ? ci.date : li.date,
-            address: ci.address.isNotEmpty ? ci.address : li.address,
-            opNumber: ci.opNumber.isNotEmpty ? ci.opNumber : li.opNumber,
-            consultationCharge: resolvedConsult,
-            xrayCharge: resolvedXray,
-            pharmacyCharge: resolvedPharm,
-            treatmentCharge: resolvedTreatmentCharge,
-            treatment: ci.treatment.isNotEmpty ? ci.treatment : li.treatment,
-            treatmentNos: ci.treatmentNos > 0 ? ci.treatmentNos : li.treatmentNos,
-            treatmentRate: ci.treatmentRate > 0 ? ci.treatmentRate : (ci.treatmentNos > 0 && resolvedTreatmentCharge > 0 ? (resolvedTreatmentCharge / ci.treatmentNos) : resolvedTreatmentCharge),
-            customCharges: resolvedCustoms,
-            totalAmount: resolvedTotal,
-            paymentMode: ci.paymentMode.isNotEmpty ? ci.paymentMode : li.paymentMode,
-            notes: ci.notes.isNotEmpty ? ci.notes : li.notes,
-          ));
-        } else {
-          mergedInvoices.add(ci);
         }
       }
 
-      // Add any local invoices that were not present in cloud
-      for (final li in _invoices) {
-        if (!processedLocalIds.contains(li.id)) {
-          mergedInvoices.insert(0, li);
+      final mergedInvoices = invoicesCloudOk
+          ? List<Invoice>.from(cloudInvoices)
+          : List<Invoice>.from(_invoices);
+      if (invoicesCloudOk) {
+        for (final pi in pendingInvoices) {
+          final pClean = cleanInvId(pi.id);
+          if (!mergedInvoices.any((ci) => pClean.isNotEmpty && cleanInvId(ci.id) == pClean)) {
+            mergedInvoices.insert(0, pi);
+          }
         }
       }
 

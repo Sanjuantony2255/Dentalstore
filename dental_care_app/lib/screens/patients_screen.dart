@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:http/http.dart' as http;
 import '../models/patient.dart';
 import '../models/invoice.dart';
 import '../services/api_service.dart';
@@ -1038,6 +1040,201 @@ class _PatientsScreenState extends State<PatientsScreen> {
     );
   }
 
+  void _openImportPatientsSheet() {
+    final textCtrl = TextEditingController();
+    final urlCtrl = TextEditingController();
+    List<Map<String, dynamic>> previewList = [];
+    bool isImporting = false;
+    bool isFetchingUrl = false;
+    String? statusMsg;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          void refreshPreview() {
+            setModalState(() {
+              previewList = ApiService.parsePatientsImportText(textCtrl.text);
+              statusMsg = null;
+            });
+          }
+
+          return Padding(
+            padding: EdgeInsets.only(
+              top: 18,
+              left: 18,
+              right: 18,
+              bottom: MediaQuery.of(ctx).viewInsets.bottom + 18,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        '📥 Import Patients',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                      ),
+                      IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
+                    ],
+                  ),
+                  const Text(
+                    'Paste CSV or JSON rows (OP Number, Full Name, Phone, Address, Age, Gender, Doctor) or fetch a CSV link.',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: urlCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'CSV URL (Optional)',
+                            hintText: 'https://.../patients.csv',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        onPressed: isFetchingUrl
+                            ? null
+                            : () async {
+                                final u = urlCtrl.text.trim();
+                                if (u.isEmpty) return;
+                                setModalState(() => isFetchingUrl = true);
+                                try {
+                                  final r = await http.get(Uri.parse(u)).timeout(const Duration(seconds: 12));
+                                  if (r.statusCode == 200) {
+                                    textCtrl.text = r.body;
+                                    refreshPreview();
+                                  } else {
+                                    setModalState(() => statusMsg = 'Failed to load URL (HTTP ${r.statusCode}).');
+                                  }
+                                } catch (e) {
+                                  setModalState(() => statusMsg = 'Could not fetch CSV URL.');
+                                } finally {
+                                  setModalState(() => isFetchingUrl = false);
+                                }
+                              },
+                        child: Text(isFetchingUrl ? '...' : 'Fetch'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final data = await Clipboard.getData(Clipboard.kTextPlain);
+                          if (data?.text != null) {
+                            textCtrl.text = data!.text!;
+                            refreshPreview();
+                          }
+                        },
+                        icon: const Icon(Icons.content_paste, size: 15),
+                        label: const Text('Paste Clipboard', style: TextStyle(fontSize: 12)),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          textCtrl.text =
+                              'OP Number,Full Name,Phone,Address,Age,Gender,Doctor Consulted\n'
+                              'OP-2612-101,Asha Nair,9876501234,"Thrissur, Kerala",32,Female,Dr. Jeswin Jose BDS\n'
+                              ',Rahul Menon,9847001122,"Valakkavu, Thrissur",40,Male,Dr. Jeswin Jose BDS';
+                          refreshPreview();
+                        },
+                        icon: const Icon(Icons.description_outlined, size: 15),
+                        label: const Text('Sample CSV', style: TextStyle(fontSize: 12)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: textCtrl,
+                    maxLines: 6,
+                    style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
+                    decoration: const InputDecoration(
+                      labelText: 'CSV or JSON Patient Data',
+                      alignLabelWithHint: true,
+                      hintText: 'OP Number,Full Name,Phone,Address,Age,Gender,Doctor',
+                    ),
+                    onChanged: (_) => refreshPreview(),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: previewList.isNotEmpty ? const Color(0xFFF0FDF4) : const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: previewList.isNotEmpty ? const Color(0xFF10B981) : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    child: Text(
+                      statusMsg ??
+                          (previewList.isNotEmpty
+                              ? '✓ Ready to import ${previewList.length} patient(s)'
+                              : 'Enter or paste CSV/JSON patient rows to preview.'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: previewList.isNotEmpty ? const Color(0xFF166534) : const Color(0xFF475569),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    onPressed: (isImporting || previewList.isEmpty)
+                        ? null
+                        : () async {
+                            setModalState(() => isImporting = true);
+                            final res = await ApiService.importPatientsOnline(previewList);
+                            if (res['status'] == 'success') {
+                              await widget.storage.syncWithCloud();
+                              if (!ctx.mounted) return;
+                              Navigator.pop(ctx);
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(res['message']?.toString() ?? 'Imported ${previewList.length} patient(s).'),
+                                  backgroundColor: AppTheme.primaryTeal,
+                                ),
+                              );
+                            } else {
+                              setModalState(() {
+                                isImporting = false;
+                                statusMsg = res['message']?.toString() ?? 'Import failed.';
+                              });
+                            }
+                          },
+                    icon: isImporting
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Icon(Icons.cloud_upload_outlined, size: 18),
+                    label: Text(isImporting ? 'Importing to Google Sheet...' : 'Import & Sync to Sheet'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryTeal,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -1075,6 +1272,16 @@ class _PatientsScreenState extends State<PatientsScreen> {
         return Scaffold(
           appBar: AppBar(
             title: const Text('Registered Patients Directory'),
+            actions: [
+              TextButton.icon(
+                onPressed: _openImportPatientsSheet,
+                icon: const Icon(Icons.file_upload_outlined, size: 18, color: AppTheme.primaryTeal),
+                label: const Text(
+                  'Import',
+                  style: TextStyle(fontWeight: FontWeight.w700, color: AppTheme.primaryTeal),
+                ),
+              ),
+            ],
           ),
           body: Column(
             children: [

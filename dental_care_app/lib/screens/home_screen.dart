@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/patient.dart';
+import '../services/api_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/admin_password_dialog.dart';
@@ -491,6 +492,49 @@ class _HomeScreenState extends State<HomeScreen> {
                           _handleSyncGoogleSheet(context);
                         },
                       ),
+                      if (isAdmin)
+                        ListTile(
+                          leading: const Icon(Icons.delete_forever_rounded, color: Color(0xFFDC2626)),
+                          title: const Text(
+                            'Force Delete All Sheet Data',
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFFDC2626)),
+                          ),
+                          subtitle: const Text(
+                            'Admin only • Requires password',
+                            style: TextStyle(fontSize: 10, color: Color(0xFF991B1B)),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                          onTap: () async {
+                            Navigator.pop(context);
+                            final confirmedPwd = await promptAdminPasswordValue(
+                              context,
+                              title: 'Confirm Force Delete All',
+                              subtitle: 'This will permanently delete ALL Patients, Visits, Invoices, and Appointments data from Google Sheets and this device. Enter Admin Password to confirm:',
+                              confirmLabel: 'Delete All Data',
+                              confirmColor: const Color(0xFFDC2626),
+                            );
+                            if (confirmedPwd == null || !context.mounted) return;
+                            final res = await ApiService.forceDeleteAllOnline(confirmedPwd);
+                            if (!context.mounted) return;
+                            if (res['status'] == 'success') {
+                              await widget.storage.clearAllDataLocally();
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(res['message']?.toString() ?? 'All sheet data deleted.'),
+                                  backgroundColor: AppTheme.primaryTeal,
+                                ),
+                              );
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(res['message']?.toString() ?? 'Force Delete All failed.'),
+                                  backgroundColor: const Color(0xFFDC2626),
+                                ),
+                              );
+                            }
+                          },
+                        ),
                     ],
                   ),
                 ),

@@ -605,11 +605,12 @@
     async function fetchInvoicesCsv() {
         const invoices = [];
         try {
-            const res = await fetchWithTimeout(INVOICES_CSV_URL, {}, 10000);
-            if (!res.ok) return invoices;
+            const url = `${INVOICES_CSV_URL}&_ts=${Date.now()}`;
+            const res = await fetchWithTimeout(url, { cache: 'no-store' }, 10000);
+            if (!res.ok) return { ok: false, items: invoices };
             const text = await res.text();
             const rows = parseCsv(text);
-            if (!rows.length) return invoices;
+            if (!rows.length) return { ok: true, items: invoices };
 
             const headers = rows[0];
             const hasHeader = headers.some(h => {
@@ -695,18 +696,20 @@
                 });
                 if (inv) invoices.push(inv);
             }
+            return { ok: true, items: invoices };
         } catch (_) {}
-        return invoices;
+        return { ok: false, items: invoices };
     }
 
     async function fetchPatientsCsv() {
         const patients = [];
         try {
-            const res = await fetchWithTimeout(PATIENTS_CSV_URL, {}, 10000);
-            if (!res.ok) return patients;
+            const url = `${PATIENTS_CSV_URL}&_ts=${Date.now()}`;
+            const res = await fetchWithTimeout(url, { cache: 'no-store' }, 10000);
+            if (!res.ok) return { ok: false, items: patients };
             const text = await res.text();
             const rows = parseCsv(text);
-            if (!rows.length) return patients;
+            if (!rows.length) return { ok: true, items: patients };
 
             const headers = rows[0];
             const hasHeader = headers.some(h => {
@@ -843,17 +846,19 @@
                     });
                 }
             }
+            return { ok: true, items: patients };
         } catch (_) {}
-        return patients;
+        return { ok: false, items: patients };
     }
 
     async function fetchAppointmentsCsv() {
         const list = [];
         try {
-            const res = await fetchWithTimeout(APPOINTMENTS_CSV_URL, {}, 10000);
-            if (!res.ok) return list;
+            const url = `${APPOINTMENTS_CSV_URL}&_ts=${Date.now()}`;
+            const res = await fetchWithTimeout(url, { cache: 'no-store' }, 10000);
+            if (!res.ok) return { ok: false, items: list };
             const rows = parseCsv(await res.text());
-            if (!rows.length) return list;
+            if (!rows.length) return { ok: true, items: list };
 
             const headers = rows[0];
             const hasHeader = headers.some(h => {
@@ -894,8 +899,9 @@
                     notes: safeCell(r, colNotes)
                 });
             }
+            return { ok: true, items: list };
         } catch (_) {}
-        return list;
+        return { ok: false, items: list };
     }
 
     function enrichPatientsAndInvoices(rawPatients, rawInvoices) {
@@ -1201,15 +1207,20 @@
             const localPatients = readJsonStorage(STORAGE_KEYS.patients, []);
             const localInvoices = readJsonStorage(STORAGE_KEYS.invoices, []);
             const localAppointments = readJsonStorage(STORAGE_KEYS.appointments, []);
+            const pendingList = readJsonStorage(STORAGE_KEYS.pendingSync, []);
 
             let cloudPatients = [];
             let cloudInvoices = [];
             let cloudAppointments = [];
             let fromCloud = false;
+            let patientsCloudOk = false;
+            let invoicesCloudOk = false;
+            let appointmentsCloudOk = false;
 
+            const ts = Date.now();
             const [patRes, aptRes, invCsv, patCsv, aptCsv] = await Promise.allSettled([
-                fetchWithTimeout(`${SCRIPT_URL}?action=getPatients`, {}, 12000).then(r => r.json()),
-                fetchWithTimeout(`${SCRIPT_URL}?action=getAppointments&type=all`, {}, 10000).then(r => r.json()),
+                fetchWithTimeout(`${SCRIPT_URL}?action=getPatients&_ts=${ts}`, { cache: 'no-store' }, 12000).then(r => r.json()),
+                fetchWithTimeout(`${SCRIPT_URL}?action=getAppointments&type=all&_ts=${ts}`, { cache: 'no-store' }, 10000).then(r => r.json()),
                 fetchInvoicesCsv(),
                 fetchPatientsCsv(),
                 fetchAppointmentsCsv()
@@ -1217,52 +1228,70 @@
 
             if (patRes.status === 'fulfilled' && patRes.value && patRes.value.status === 'success' && Array.isArray(patRes.value.data)) {
                 cloudPatients = patRes.value.data;
+                patientsCloudOk = true;
                 fromCloud = true;
             }
-            if (patCsv.status === 'fulfilled' && Array.isArray(patCsv.value) && patCsv.value.length > 0) {
-                cloudPatients = [...cloudPatients, ...patCsv.value];
+            if (patCsv.status === 'fulfilled' && patCsv.value && patCsv.value.ok) {
+                if (Array.isArray(patCsv.value.items) && patCsv.value.items.length > 0) {
+                    cloudPatients = [...cloudPatients, ...patCsv.value.items];
+                }
+                patientsCloudOk = true;
                 fromCloud = true;
             }
-            if (invCsv.status === 'fulfilled' && Array.isArray(invCsv.value) && invCsv.value.length > 0) {
-                cloudInvoices = invCsv.value;
+            if (invCsv.status === 'fulfilled' && invCsv.value && invCsv.value.ok) {
+                cloudInvoices = Array.isArray(invCsv.value.items) ? invCsv.value.items : [];
+                invoicesCloudOk = true;
                 fromCloud = true;
             }
             if (aptRes.status === 'fulfilled' && aptRes.value && aptRes.value.status === 'success' && Array.isArray(aptRes.value.data)) {
                 cloudAppointments = aptRes.value.data;
+                appointmentsCloudOk = true;
                 fromCloud = true;
             }
-            if (aptCsv.status === 'fulfilled' && Array.isArray(aptCsv.value) && aptCsv.value.length > 0) {
+            if (aptCsv.status === 'fulfilled' && aptCsv.value && aptCsv.value.ok) {
+                const csvApts = Array.isArray(aptCsv.value.items) ? aptCsv.value.items : [];
                 const map = new Map();
-                [...aptCsv.value, ...cloudAppointments].forEach(a => {
+                [...csvApts, ...cloudAppointments].forEach(a => {
                     if (!a || isDummyAppointment(a.appointmentId, a.patientName, a.phone)) return;
                     const k = a.appointmentId || `${a.patientName}_${a.date}_${a.time}`;
                     map.set(k, { ...(map.get(k) || {}), ...a });
                 });
                 cloudAppointments = Array.from(map.values());
+                appointmentsCloudOk = true;
+                fromCloud = true;
             }
 
-            // Merge cloud + local cache (local comes after or merges so local edits/new items are preserved)
-            const merged = enrichPatientsAndInvoices(
-                [...cloudPatients, ...localPatients],
-                [...cloudInvoices, ...localInvoices]
-            );
+            // Include only unsynced pending offline registrations when cloud is reachable;
+            // otherwise fall back to full local cache so sheet edits/deletions reflect cleanly.
+            const pendingPatients = Array.isArray(pendingList) ? pendingList : [];
+            const pendingInvoices = pendingPatients
+                .map(p => normalizeInvoiceRecord(p))
+                .filter(Boolean);
 
-            // Merge appointments with local cached ones
-            const aptMap = new Map();
-            [...cloudAppointments, ...localAppointments].forEach(a => {
-                if (!a || isDummyAppointment(a.appointmentId, a.patientName, a.phone)) return;
-                const k = a.appointmentId || `${a.patientName}_${a.date}_${a.time}`;
-                if (!aptMap.has(k)) aptMap.set(k, a);
-            });
-            const mergedAppointments = Array.from(aptMap.values()).sort((a, b) =>
-                (`${b.date || ''} ${b.time || ''}`).localeCompare(`${a.date || ''} ${a.time || ''}`)
-            );
+            const basePatients = patientsCloudOk ? [...cloudPatients, ...pendingPatients] : [...localPatients];
+            const baseInvoices = invoicesCloudOk ? [...cloudInvoices, ...pendingInvoices] : [...localInvoices];
+            const merged = enrichPatientsAndInvoices(basePatients, baseInvoices);
+
+            let mergedAppointments;
+            if (appointmentsCloudOk) {
+                const aptMap = new Map();
+                cloudAppointments.forEach(a => {
+                    if (!a || isDummyAppointment(a.appointmentId, a.patientName, a.phone)) return;
+                    const k = a.appointmentId || `${a.patientName}_${a.date}_${a.time}`;
+                    if (!aptMap.has(k)) aptMap.set(k, a);
+                });
+                mergedAppointments = Array.from(aptMap.values()).sort((a, b) =>
+                    (`${b.date || ''} ${b.time || ''}`).localeCompare(`${a.date || ''} ${a.time || ''}`)
+                );
+            } else {
+                mergedAppointments = [...localAppointments].sort((a, b) =>
+                    (`${b.date || ''} ${b.time || ''}`).localeCompare(`${a.date || ''} ${a.time || ''}`)
+                );
+            }
 
             writeJsonStorage(STORAGE_KEYS.patients, merged.patients.slice(0, 300));
             writeJsonStorage(STORAGE_KEYS.invoices, merged.invoices.slice(0, 300));
-            if (mergedAppointments.length > 0) {
-                writeJsonStorage(STORAGE_KEYS.appointments, mergedAppointments.slice(0, 300));
-            }
+            writeJsonStorage(STORAGE_KEYS.appointments, mergedAppointments.slice(0, 300));
 
             _lastSyncData = {
                 patients: merged.patients,
@@ -1690,6 +1719,131 @@ Thank you for choosing Manjaly Dental Care!
         }
     }
 
+    function clearAllLocalData() {
+        writeJsonStorage(STORAGE_KEYS.patients, []);
+        writeJsonStorage(STORAGE_KEYS.invoices, []);
+        writeJsonStorage(STORAGE_KEYS.appointments, []);
+        writeJsonStorage(STORAGE_KEYS.pendingSync, []);
+        try { localStorage.removeItem('dental_recent_searches'); } catch (_) {}
+        _lastSyncData = { patients: [], invoices: [], appointments: [], fromCloud: true };
+        _lastSyncAt = Date.now();
+        _lastSyncPromise = null;
+    }
+
+    async function forceDeleteAllData(adminPassword) {
+        const res = await fetchWithTimeout(SCRIPT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+                action: 'forceDeleteAll',
+                password: String(adminPassword || '').trim()
+            })
+        }, 20000);
+        const txt = await res.text();
+        let json = null;
+        try { json = JSON.parse(txt); } catch (_) {}
+        if (!json || json.status !== 'success') {
+            throw new Error((json && json.message) || 'Failed to delete sheet data. Ensure Code.gs is deployed.');
+        }
+        clearAllLocalData();
+        return json;
+    }
+
+    function parsePatientsImportText(rawText) {
+        const text = String(rawText || '').trim();
+        if (!text) return [];
+
+        if (text.startsWith('[') || text.startsWith('{')) {
+            try {
+                const parsed = JSON.parse(text);
+                const arr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.patients) ? parsed.patients : [parsed]);
+                return arr.map(it => ({
+                    opNumber: String(it.opNumber || it.op || it.opNo || '').trim(),
+                    fullName: String(it.fullName || it.name || it.patientName || '').trim(),
+                    phone: String(it.phone || it.mobile || '').trim(),
+                    address: String(it.address || it.email || '').trim(),
+                    age: String(it.age || extractAgeFromDob(it.dob, '') || '').trim(),
+                    dob: String(it.dob || '').trim(),
+                    gender: String(it.gender || 'Not Specified').trim() || 'Not Specified',
+                    doctorConsulted: cleanDoctor(it.doctorConsulted || it.doctor) || 'Dr. Jeswin Jose BDS',
+                    medicalHistory: String(it.medicalHistory || '').trim(),
+                    diseaseHistory: String(it.diseaseHistory || it.treatment || '').trim()
+                })).filter(p => p.fullName || p.phone);
+            } catch (_) {}
+        }
+
+        const rows = parseCsv(text);
+        if (!rows.length) return [];
+
+        const firstRow = rows[0];
+        const hasHeader = firstRow.some(h => {
+            const l = String(h || '').toLowerCase();
+            return l.includes('name') || l.includes('phone') || l.includes('mobile') || l.includes('op') || l.includes('address');
+        });
+
+        let colOp = -1, colName = 0, colPhone = 1, colAddr = 2, colAge = 3, colGender = 4, colDoc = 5, colMed = 6, colDis = 7;
+        if (hasHeader) {
+            colOp = findCol(firstRow, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op', 'id'], -1, ['option', 'copy', 'hospital', 'operation', 'stop']);
+            colName = findCol(firstRow, ['full name', 'patient name', 'name'], 0, ['doctor', 'dentist']);
+            colPhone = findCol(firstRow, ['phone', 'mobile', 'contact', 'cell'], 1);
+            colAddr = findCol(firstRow, ['address', 'place', 'location', 'city', 'email'], -1);
+            colAge = findCol(firstRow, ['age', 'dob', 'birth'], -1);
+            colGender = findCol(firstRow, ['gender', 'sex'], -1);
+            colDoc = findCol(firstRow, ['doctor', 'consulted', 'dentist'], -1, ['charge', 'fee']);
+            colMed = findCol(firstRow, ['medical'], -1);
+            colDis = findCol(firstRow, ['disease', 'complaint', 'treatment'], -1, ['charge', 'rate', 'nos']);
+        } else if (firstRow.length >= 2 && /^(op|OP|[A-Z]{1,4}-?\d+)/i.test(firstRow[0]) && !/^\d{10}$/.test(firstRow[0])) {
+            // Heuristic: OP, Name, Phone, Address, Age, Gender, Doctor
+            colOp = 0; colName = 1; colPhone = 2; colAddr = 3; colAge = 4; colGender = 5; colDoc = 6; colMed = 7; colDis = 8;
+        }
+
+        const startIdx = hasHeader ? 1 : 0;
+        const parsed = [];
+        for (let i = startIdx; i < rows.length; i++) {
+            const r = rows[i];
+            const fullName = safeCell(r, colName);
+            const phone = safeCell(r, colPhone);
+            if (!fullName && !phone) continue;
+            const rawAge = colAge >= 0 ? safeCell(r, colAge) : '';
+            const ageNum = extractAgeFromDob(rawAge, rawAge);
+            parsed.push({
+                opNumber: colOp >= 0 ? safeCell(r, colOp) : '',
+                fullName,
+                phone,
+                address: colAddr >= 0 ? safeCell(r, colAddr) : '',
+                age: ageNum,
+                dob: ageNum ? `${ageNum} yrs` : rawAge,
+                gender: (colGender >= 0 ? safeCell(r, colGender) : '') || 'Not Specified',
+                doctorConsulted: cleanDoctor(colDoc >= 0 ? safeCell(r, colDoc) : '') || 'Dr. Jeswin Jose BDS',
+                medicalHistory: colMed >= 0 ? safeCell(r, colMed) : '',
+                diseaseHistory: colDis >= 0 ? safeCell(r, colDis) : ''
+            });
+        }
+        return parsed;
+    }
+
+    async function importPatientsToCloud(patientsList) {
+        if (!Array.isArray(patientsList) || patientsList.length === 0) {
+            throw new Error('No valid patient records to import.');
+        }
+        const res = await fetchWithTimeout(SCRIPT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+                action: 'importPatients',
+                patients: patientsList
+            })
+        }, 25000);
+        const txt = await res.text();
+        let json = null;
+        try { json = JSON.parse(txt); } catch (_) {}
+        if (!json || json.status !== 'success') {
+            throw new Error((json && json.message) || 'Failed to import patients to Google Sheet.');
+        }
+        await syncAllFromCloud({ force: true });
+        return json;
+    }
+
     global.ClinicCore = {
         SCRIPT_URL,
         SPREADSHEET_ID,
@@ -1735,7 +1889,11 @@ Thank you for choosing Manjaly Dental Care!
         downloadInvoice,
         shareInvoiceWhatsApp,
         renderInvoiceModalContent,
-        saveInvoiceOnlineAndLocal
+        saveInvoiceOnlineAndLocal,
+        clearAllLocalData,
+        forceDeleteAllData,
+        parsePatientsImportText,
+        importPatientsToCloud
     };
 })(window);
 

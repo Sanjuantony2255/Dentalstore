@@ -711,6 +711,16 @@ function doPost(e) {
       return handleGetAccounts(ss, data);
     }
 
+    // 8b. Admin Force Delete All Sheet Data (requires Admin Password)
+    if (action === 'forceDeleteAll') {
+      return handleForceDeleteAll(ss, data);
+    }
+
+    // 8c. Bulk Import Patients into Google Sheet
+    if (action === 'importPatients') {
+      return handleImportPatients(ss, data);
+    }
+
     // 9. Default: Patient Registration / Revisit & Billing
     return handlePatientRegistration(ss, data);
 
@@ -3067,6 +3077,245 @@ function handleGetAccounts(ss, params) {
     transactions: transactions,
     todayDate: todayStr,
     currentMonth: monthPrefix
+  });
+}
+
+/**
+ * =========================================================================
+ * ADMIN FORCE DELETE ALL DATA (REQUIRES ADMIN PASSWORD)
+ * =========================================================================
+ */
+function handleForceDeleteAll(ss, data) {
+  var ADMIN_PASSWORD = "118022";
+  var suppliedPwd = (data && (data.password || data.adminPassword || '')).toString().trim();
+  if (suppliedPwd !== ADMIN_PASSWORD) {
+    return createJsonResponse({
+      status: 'error',
+      message: 'Incorrect admin password. Force Delete All aborted.'
+    });
+  }
+
+  var targetNames = ["Patients", "Visits", "Patient_Visits", "Invoices", "Appointments"];
+  var clearedSheets = [];
+  var clearedRows = 0;
+
+  for (var i = 0; i < targetNames.length; i++) {
+    var sheet = ss.getSheetByName(targetNames[i]);
+    if (!sheet) continue;
+    var lastRow = sheet.getLastRow();
+    if (lastRow > 1) {
+      var rowsToClear = lastRow - 1;
+      clearedRows += rowsToClear;
+      try {
+        // Keep at least 1 blank row below header if sheet has no extra rows beyond lastRow
+        if (sheet.getMaxRows() > lastRow) {
+          sheet.deleteRows(2, rowsToClear);
+        } else {
+          var lastCol = Math.max(sheet.getLastColumn(), 1);
+          sheet.getRange(2, 1, rowsToClear, lastCol).clearContent();
+          if (rowsToClear > 1) {
+            sheet.deleteRows(3, rowsToClear - 1);
+          }
+        }
+      } catch (delErr) {
+        var lastColFallback = Math.max(sheet.getLastColumn(), 1);
+        sheet.getRange(2, 1, rowsToClear, lastColFallback).clearContent();
+      }
+    }
+    clearedSheets.push(targetNames[i]);
+  }
+
+  return createJsonResponse({
+    status: 'success',
+    message: 'All sheet data deleted successfully (' + clearedRows + ' row(s) cleared).',
+    clearedSheets: clearedSheets,
+    clearedRows: clearedRows
+  });
+}
+
+/**
+ * =========================================================================
+ * BULK IMPORT PATIENTS INTO GOOGLE SHEET
+ * =========================================================================
+ */
+function handleImportPatients(ss, data) {
+  try {
+    ensurePatientsOpNumbers(ss);
+  } catch (opErr) {
+    Logger.log("importPatients ensureOp notice: " + opErr.toString());
+  }
+
+  var rawList = data && data.patients ? data.patients : [];
+  if (typeof rawList === 'string') {
+    try {
+      rawList = JSON.parse(rawList);
+    } catch (e) {
+      rawList = [];
+    }
+  }
+  if (!Array.isArray(rawList) || rawList.length === 0) {
+    return createJsonResponse({ status: 'error', message: 'No patient records provided for import.' });
+  }
+
+  var visitsSheet = getVisitsSheet(ss);
+  var existingData = visitsSheet.getDataRange().getValues();
+  var headerValues = existingData && existingData.length > 0
+    ? existingData[0]
+    : visitsSheet.getRange(1, 1, 1, Math.max(visitsSheet.getLastColumn(), 1)).getValues()[0];
+  var headersLower = headerValues.map(function(h) { return (h || '').toString().toLowerCase().trim(); });
+
+  var colOp = getHeaderColumnIndex(headersLower, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], ['option', 'copy', 'hospital', 'operation', 'stop'], -1);
+  if (colOp === -1) colOp = headersLower.indexOf('id');
+  var colName = getHeaderColumnIndex(headersLower, ['full name', 'patient name', 'name', 'patient'], ['doctor', 'dentist'], 2);
+  var colPhone = getHeaderColumnIndex(headersLower, ['phone', 'mobile', 'contact', 'cell'], [], 3);
+
+  var usedOps = {};
+  var usedOpKeys = {};
+  var knownCustomers = [];
+
+  var registerOp = function(nameClean, phoneDigits, opVal) {
+    if (opVal) {
+      usedOps[opVal.toLowerCase()] = { name: nameClean, phoneDigits: phoneDigits };
+      var key = opVal.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (key) usedOpKeys[key] = { name: nameClean, phoneDigits: phoneDigits };
+    }
+    knownCustomers.push({ name: nameClean, phoneDigits: phoneDigits, op: opVal || '' });
+  };
+
+  if (existingData && existingData.length > 1) {
+    for (var r = 1; r < existingData.length; r++) {
+      var rOp = colOp >= 0 ? formatCellValue(existingData[r][colOp]) : '';
+      var rName = (colName >= 0 ? formatCellValue(existingData[r][colName]) : '').toLowerCase().replace(/\s+/g, ' ').trim();
+      var rPhone = extractDigits(colPhone >= 0 ? formatCellValue(existingData[r][colPhone]) : '');
+      if (rName || rPhone || rOp) registerOp(rName, rPhone, rOp);
+    }
+  }
+
+  var pfx = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyMM");
+  var seq = 1001;
+  var nowTs = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd HH:mm:ss");
+  var rowsToAppend = [];
+  var importedPatients = [];
+  var skippedCount = 0;
+
+  for (var i = 0; i < rawList.length; i++) {
+    var item = rawList[i] || {};
+    var fullName = (item.fullName || item.name || item.patientName || '').toString().trim();
+    var phone = (item.phone || item.mobile || '').toString().trim();
+    if (!fullName && !phone) {
+      skippedCount++;
+      continue;
+    }
+
+    var cleanName = fullName.toLowerCase().replace(/\s+/g, ' ').trim();
+    var phoneDigits = extractDigits(phone);
+    var inputOp = (item.opNumber || item.op || item.opNo || '').toString().trim();
+
+    // Check if patient already exists in sheet
+    var matchedCustomer = null;
+    for (var kcIdx = 0; kcIdx < knownCustomers.length; kcIdx++) {
+      var kc = knownCustomers[kcIdx];
+      var phoneMatch = phoneDigits && kc.phoneDigits && (
+        phoneDigits === kc.phoneDigits ||
+        (phoneDigits.length >= 10 && kc.phoneDigits.length >= 10 && phoneDigits.slice(-10) === kc.phoneDigits.slice(-10))
+      );
+      var nameMatch = cleanName && kc.name && (
+        cleanName === kc.name ||
+        cleanName.indexOf(kc.name) !== -1 ||
+        kc.name.indexOf(cleanName) !== -1
+      );
+      if (phoneMatch && (nameMatch || !cleanName || !kc.name)) {
+        matchedCustomer = kc;
+        break;
+      }
+      if (!phoneDigits && !kc.phoneDigits && cleanName && kc.name && cleanName === kc.name) {
+        matchedCustomer = kc;
+        break;
+      }
+    }
+
+    if (matchedCustomer && !item.allowDuplicate) {
+      skippedCount++;
+      continue;
+    }
+
+    var resolvedOp = '';
+    if (matchedCustomer && matchedCustomer.op) {
+      resolvedOp = matchedCustomer.op;
+    } else if (inputOp) {
+      var owner = usedOps[inputOp.toLowerCase()] || usedOpKeys[inputOp.toLowerCase().replace(/[^a-z0-9]/g, '')];
+      var ownedByOther = owner &&
+        !(phoneDigits && owner.phoneDigits && phoneDigits.slice(-10) === owner.phoneDigits.slice(-10)) &&
+        !(cleanName && owner.name && cleanName === owner.name);
+      if (!ownedByOther) resolvedOp = inputOp;
+    }
+
+    if (!resolvedOp) {
+      while (seq < 99999) {
+        var cand = 'OP-' + pfx + '-' + seq;
+        seq++;
+        if (!usedOps[cand.toLowerCase()] && !usedOpKeys[cand.toLowerCase().replace(/[^a-z0-9]/g, '')]) {
+          resolvedOp = cand;
+          break;
+        }
+      }
+    }
+
+    registerOp(cleanName, phoneDigits, resolvedOp);
+
+    var ageStr = (item.age || '').toString().trim();
+    var dobStr = (item.dob || '').toString().trim() || (ageStr ? (ageStr + (ageStr.toLowerCase().indexOf('yr') === -1 ? ' yrs' : '')) : '');
+    var addrStr = (item.address || item.email || '').toString().trim();
+    var tsStr = (item.timestamp || item.registrationDate || item.date || nowTs).toString().trim();
+    var doctorStr = (item.doctorConsulted || item.doctor || 'Dr. Jeswin Jose BDS').toString().trim();
+    var genderStr = (item.gender || 'Not Specified').toString().trim();
+    var medStr = (item.medicalHistory || '').toString().trim();
+    var disStr = (item.diseaseHistory || item.treatment || '').toString().trim();
+
+    var rowArr = [];
+    for (var c = 0; c < headersLower.length; c++) {
+      var h = headersLower[c];
+      var val = '';
+      if (h.indexOf('time') !== -1) val = tsStr;
+      else if (h === 'id' || h === 'op' || h.indexOf('op number') !== -1 || h.indexOf('op no') !== -1 || h.indexOf('opnum') !== -1 || h.indexOf('op#') !== -1 || h.indexOf('patient id') !== -1) val = resolvedOp;
+      else if (h.indexOf('full') !== -1 || (h.indexOf('name') !== -1 && h.indexOf('doctor') === -1)) val = fullName;
+      else if (h.indexOf('phone') !== -1 || h.indexOf('mobile') !== -1) val = phone ? "'" + phone : '';
+      else if (h.indexOf('address') !== -1) val = addrStr;
+      else if (h.indexOf('email') !== -1) val = addrStr;
+      else if (h.indexOf('age') !== -1) val = ageStr || dobStr;
+      else if (h.indexOf('dob') !== -1 || h.indexOf('birth') !== -1) val = dobStr;
+      else if (h.indexOf('gender') !== -1 || h.indexOf('sex') !== -1) val = genderStr;
+      else if (h.indexOf('medical') !== -1) val = medStr;
+      else if (h.indexOf('allerg') !== -1 || h.indexOf('drug') !== -1 || h.indexOf('disease') !== -1) val = disStr;
+      else if (h.indexOf('last') !== -1 && h.indexOf('visit') !== -1) val = tsStr.split(' ')[0];
+      else if (h.indexOf('doctor') !== -1) val = doctorStr;
+      else if (h.indexOf('consult') !== -1 || h.indexOf('xray') !== -1 || h.indexOf('x-ray') !== -1 || h.indexOf('pharm') !== -1 || h.indexOf('total') !== -1 || h.indexOf('amount') !== -1) val = '0.00';
+      else if (h.indexOf('payment') !== -1 || h.indexOf('mode') !== -1) val = 'Cash';
+      rowArr.push(val);
+    }
+    rowsToAppend.push(rowArr);
+    importedPatients.push({
+      opNumber: resolvedOp,
+      fullName: fullName,
+      phone: phone,
+      address: addrStr,
+      dob: dobStr,
+      gender: genderStr,
+      doctorConsulted: doctorStr
+    });
+  }
+
+  if (rowsToAppend.length > 0) {
+    var startRow = visitsSheet.getLastRow() + 1;
+    visitsSheet.getRange(startRow, 1, rowsToAppend.length, headersLower.length).setValues(rowsToAppend);
+  }
+
+  return createJsonResponse({
+    status: 'success',
+    message: 'Imported ' + rowsToAppend.length + ' patient(s)' + (skippedCount > 0 ? ' (' + skippedCount + ' skipped as duplicates/empty).' : '.'),
+    importedCount: rowsToAppend.length,
+    skippedCount: skippedCount,
+    patients: importedPatients
   });
 }
 

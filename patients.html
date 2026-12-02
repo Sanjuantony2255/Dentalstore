@@ -157,6 +157,10 @@
                         <span class="btn-text">Sync Sheet</span>
                         <div class="loader loader-small" id="patientsLoader" style="display: none;"></div>
                     </button>
+                    <button type="button" id="importPatientsBtn" class="patient-sync-btn" style="background: #1e3a8a; border-color: #1e3a8a;" title="Import patients from CSV or JSON into Google Sheets">
+                        <span class="btn-icon">📥</span>
+                        <span class="btn-text">Import Patients</span>
+                    </button>
                 </div>
 
                 <div class="patient-filter-actions-bar">
@@ -380,6 +384,41 @@
                 <button type="button" class="btn-print-inv" id="printInvoiceBtn"><span>🖨️</span> Print Invoice</button>
                 <button type="button" class="btn-download-inv" id="downloadInvoiceBtn"><span>📥</span> Download Invoice</button>
                 <button type="button" class="btn-close-inv" id="doneInvoiceBtn">Done</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Import Patients Modal -->
+    <div id="importPatientsModalOverlay" class="invoice-modal-overlay">
+        <div class="invoice-modal" style="max-width: 620px;">
+            <div class="modal-header-bar">
+                <h3><span>📥</span> Import Patients to Google Sheet</h3>
+                <button type="button" class="btn-close-modal" id="closeImportModalBtn">&times;</button>
+            </div>
+            <div style="padding: 1.5rem; max-height: 75vh; overflow-y: auto;">
+                <p style="font-size: 0.88rem; color: #475569; margin: 0 0 1rem 0;">
+                    Upload a <strong>.csv</strong> or <strong>.json</strong> file, or paste patient rows below. Columns supported:
+                    <code>OP Number, Full Name, Phone, Address, Age, Gender, Doctor, Medical History, Disease History</code>.
+                    Blank OP Numbers are auto-assigned uniquely.
+                </p>
+                <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.9rem;">
+                    <label for="importFileInput" style="background: #f0fdfa; color: #0f766e; border: 1.5px dashed #0d9488; padding: 0.55rem 1rem; border-radius: 8px; font-weight: 700; font-size: 0.84rem; cursor: pointer;">
+                        📂 Choose CSV / JSON File
+                    </label>
+                    <input type="file" id="importFileInput" accept=".csv,.txt,.json" style="display: none;">
+                    <button type="button" id="downloadSampleCsvBtn" style="background: #f8fafc; color: #334155; border: 1px solid #cbd5e1; padding: 0.55rem 0.9rem; border-radius: 8px; font-weight: 600; font-size: 0.82rem; cursor: pointer;">
+                        📄 Download Sample CSV
+                    </button>
+                </div>
+                <textarea id="importPatientsText" rows="7" placeholder="OP Number,Full Name,Phone,Address,Age,Gender,Doctor&#10;OP-2612-101,Asha Nair,9876501234,Thrissur,32,Female,Dr. Jeswin Jose BDS"
+                    style="width: 100%; padding: 0.75rem; border: 1.5px solid #cbd5e1; border-radius: 8px; font-family: monospace; font-size: 0.82rem; box-sizing: border-box;"></textarea>
+                <div id="importPreviewBox" style="margin-top: 0.75rem; padding: 0.65rem 0.9rem; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 0.83rem; color: #334155;">
+                    Paste CSV/JSON or choose a file to preview patient records.
+                </div>
+                <div style="display: flex; justify-content: flex-end; gap: 0.65rem; margin-top: 1.1rem;">
+                    <button type="button" id="cancelImportBtn" style="background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; padding: 0.65rem 1.1rem; border-radius: 8px; font-weight: 600; cursor: pointer;">Cancel</button>
+                    <button type="button" id="confirmImportBtn" style="background: #0d9488; color: white; border: none; padding: 0.65rem 1.25rem; border-radius: 8px; font-weight: 700; cursor: pointer;">📥 Import &amp; Sync to Sheet</button>
+                </div>
             </div>
         </div>
     </div>

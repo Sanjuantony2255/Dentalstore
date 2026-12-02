@@ -37,6 +37,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const addressInput = document.getElementById('address');
     const ageInput = document.getElementById('age');
     const opNumberInput = document.getElementById('opNumber');
+    const manualOpToggle = document.getElementById('manualOpToggle');
+    const manualOpHint = document.getElementById('manualOpHint');
     const registrationDateInput = document.getElementById('registrationDate');
     const genderSelect = document.getElementById('gender');
     const alreadyRegisteredAlert = document.getElementById('alreadyRegisteredAlert');
@@ -781,10 +783,27 @@ document.addEventListener('DOMContentLoaded', () => {
     if (opNumberInput) {
         opNumberInput.addEventListener('input', () => {
             delete opNumberInput.dataset.autoFilled;
+            if (manualOpToggle && opNumberInput.value.trim()) {
+                manualOpToggle.checked = true;
+                if (manualOpHint) manualOpHint.textContent = 'Manual OP will be saved';
+            }
         });
         opNumberInput.addEventListener('blur', () => {
+            if (manualOpToggle && manualOpToggle.checked && !isRevisitMode) return;
             if (opNumberInput.value.trim().length >= 3 && (!phoneInput || C.digitsOnly(phoneInput.value).length < 10)) {
                 checkAndFillExistingOpNumber();
+            }
+        });
+    }
+    if (manualOpToggle && opNumberInput) {
+        manualOpToggle.addEventListener('change', () => {
+            if (manualOpToggle.checked) {
+                delete opNumberInput.dataset.autoFilled;
+                opNumberInput.readOnly = false;
+                if (manualOpHint) manualOpHint.textContent = 'Type custom OP (e.g. OP-101)';
+                opNumberInput.focus();
+            } else {
+                if (manualOpHint) manualOpHint.textContent = 'Leave blank to auto-assign';
             }
         });
     }
@@ -851,6 +870,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (chargeOptionSelect) chargeOptionSelect.value = '';
         if (registrationDateInput) registrationDateInput.value = C.localDateYmd();
         clearAlreadyRegisteredValidation();
+        if (manualOpToggle) manualOpToggle.checked = false;
+        if (manualOpHint) manualOpHint.textContent = 'Leave blank to auto-assign';
         setCheckPatientStatus('');
         setRegistrationMode('new');
     }

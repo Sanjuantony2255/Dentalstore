@@ -183,21 +183,46 @@ class ApiService {
     return res != null;
   }
 
-  /// Parses CSV table data handling standard quoted cells and commas
+  /// Parses CSV table data handling leading empty cells, quoted fields, and embedded commas/newlines.
   static List<List<String>> _parseCsv(String csv) {
     final List<List<String>> rows = [];
-    final lines = const LineSplitter().convert(csv);
+    List<String> row = [];
+    final cell = StringBuffer();
+    bool inQuotes = false;
 
-    for (final line in lines) {
-      if (line.trim().isEmpty) continue;
-      final List<String> row = [];
-      final matches = RegExp(r'(?:^|,)(?:"([^"]*(?:""[^"]*)*)"|([^",]*))').allMatches(line);
-      for (final match in matches) {
-        String cell = match.group(1) ?? match.group(2) ?? '';
-        cell = cell.replaceAll('""', '"').trim();
-        row.add(cell);
+    for (int i = 0; i < csv.length; i++) {
+      final ch = csv[i];
+      if (inQuotes) {
+        if (ch == '"') {
+          if (i + 1 < csv.length && csv[i + 1] == '"') {
+            cell.write('"');
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          cell.write(ch);
+        }
+      } else if (ch == '"') {
+        inQuotes = true;
+      } else if (ch == ',') {
+        row.add(cell.toString().trim());
+        cell.clear();
+      } else if (ch == '\r' || ch == '\n') {
+        if (ch == '\r' && i + 1 < csv.length && csv[i + 1] == '\n') i++;
+        row.add(cell.toString().trim());
+        cell.clear();
+        if (row.any((c) => c.isNotEmpty)) {
+          rows.add(row);
+        }
+        row = [];
+      } else {
+        cell.write(ch);
       }
-      if (row.isNotEmpty) {
+    }
+    if (cell.isNotEmpty || row.isNotEmpty) {
+      row.add(cell.toString().trim());
+      if (row.any((c) => c.isNotEmpty)) {
         rows.add(row);
       }
     }
@@ -380,12 +405,164 @@ class ApiService {
     return '';
   }
 
+  /// Appends a timestamp query parameter to bypass HTTP caching on sync.
+  static String _withCacheBuster(String url) {
+    final sep = url.contains('?') ? '&' : '?';
+    return '$url${sep}_ts=${DateTime.now().millisecondsSinceEpoch}';
+  }
+
+  /// Sends a POST JSON payload to Google Apps Script and follows 302 redirects if needed.
+  static Future<Map<String, dynamic>?> _postJsonToScript(
+    Map<String, dynamic> payload, {
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse(defaultScriptUrl),
+            headers: {'Content-Type': 'text/plain;charset=utf-8'},
+            body: jsonEncode(payload),
+          )
+          .timeout(timeout);
+
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      }
+      if (response.statusCode == 302) {
+        final loc = response.headers['location'];
+        if (loc != null && loc.isNotEmpty) {
+          final redir = await http.get(Uri.parse(loc)).timeout(const Duration(seconds: 10));
+          if (redir.statusCode == 200 && redir.body.isNotEmpty) {
+            final decoded = jsonDecode(redir.body);
+            if (decoded is Map) return Map<String, dynamic>.from(decoded);
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Admin Force Delete All sheet data (requires verified admin password).
+  static Future<Map<String, dynamic>> forceDeleteAllOnline(String adminPassword) async {
+    final res = await _postJsonToScript({
+      'action': 'forceDeleteAll',
+      'password': adminPassword.trim(),
+    });
+    if (res == null) {
+      return {'status': 'error', 'message': 'Could not reach Google Apps Script. Ensure Code.gs is deployed.'};
+    }
+    return res;
+  }
+
+  /// Imports a list of patient records into Google Sheets via Apps Script.
+  static Future<Map<String, dynamic>> importPatientsOnline(List<Map<String, dynamic>> patientsList) async {
+    final res = await _postJsonToScript(
+      {
+        'action': 'importPatients',
+        'patients': patientsList,
+      },
+      timeout: const Duration(seconds: 25),
+    );
+    if (res == null) {
+      return {'status': 'error', 'message': 'Could not reach Google Apps Script. Ensure Code.gs is deployed.'};
+    }
+    return res;
+  }
+
+  /// Parses CSV or JSON text into normalized patient maps for bulk import.
+  static List<Map<String, dynamic>> parsePatientsImportText(String rawText) {
+    final text = rawText.trim();
+    if (text.isEmpty) return [];
+
+    if (text.startsWith('[') || text.startsWith('{')) {
+      try {
+        final decoded = jsonDecode(text);
+        final List rawList = decoded is List
+            ? decoded
+            : (decoded is Map && decoded['patients'] is List ? decoded['patients'] as List : [decoded]);
+        final List<Map<String, dynamic>> out = [];
+        for (final it in rawList) {
+          if (it is! Map) continue;
+          final m = Map<String, dynamic>.from(it);
+          final name = (m['fullName'] ?? m['name'] ?? m['patientName'] ?? '').toString().trim();
+          final phone = (m['phone'] ?? m['mobile'] ?? '').toString().trim();
+          if (name.isEmpty && phone.isEmpty) continue;
+          final rawDob = (m['dob'] ?? '').toString().trim();
+          final ageInt = _extractAge(rawDob, m['age']);
+          out.add({
+            'opNumber': (m['opNumber'] ?? m['op'] ?? m['opNo'] ?? '').toString().trim(),
+            'fullName': name,
+            'phone': phone,
+            'address': (m['address'] ?? m['email'] ?? '').toString().trim(),
+            'age': ageInt > 0 ? ageInt.toString() : '',
+            'dob': ageInt > 0 ? '$ageInt yrs' : rawDob,
+            'gender': (m['gender'] ?? 'Not Specified').toString().trim(),
+            'doctorConsulted': (m['doctorConsulted'] ?? m['doctor'] ?? 'Dr. Jeswin Jose BDS').toString().trim(),
+            'medicalHistory': (m['medicalHistory'] ?? '').toString().trim(),
+            'diseaseHistory': (m['diseaseHistory'] ?? m['treatment'] ?? '').toString().trim(),
+          });
+        }
+        return out;
+      } catch (_) {}
+    }
+
+    final rows = _parseCsv(text);
+    if (rows.isEmpty) return [];
+    final first = rows[0];
+    final hasHeader = first.any((h) {
+      final l = h.toLowerCase();
+      return l.contains('name') || l.contains('phone') || l.contains('mobile') || l.contains('op') || l.contains('address');
+    });
+
+    int colOp = -1, colName = 0, colPhone = 1, colAddr = 2, colAge = 3, colGender = 4, colDoc = 5, colMed = 6, colDis = 7;
+    if (hasHeader) {
+      colOp = _findCol(first, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op', 'id'], -1, excludes: ['option', 'copy', 'hospital', 'operation', 'stop']);
+      colName = _findCol(first, ['full name', 'patient name', 'name'], 0, excludes: ['doctor', 'dentist']);
+      colPhone = _findCol(first, ['phone', 'mobile', 'contact', 'cell'], 1);
+      colAddr = _findCol(first, ['address', 'place', 'location', 'city', 'email'], -1);
+      colAge = _findCol(first, ['age', 'dob', 'birth'], -1);
+      colGender = _findCol(first, ['gender', 'sex'], -1);
+      colDoc = _findCol(first, ['doctor', 'consulted', 'dentist'], -1, excludes: ['charge', 'fee']);
+      colMed = _findCol(first, ['medical'], -1);
+      colDis = _findCol(first, ['disease', 'complaint', 'treatment'], -1, excludes: ['charge', 'rate', 'nos']);
+    } else if (first.length >= 2 && RegExp(r'^(op|[a-z]{1,4}-?\d+)', caseSensitive: false).hasMatch(first[0]) && !RegExp(r'^\d{10}$').hasMatch(first[0])) {
+      colOp = 0; colName = 1; colPhone = 2; colAddr = 3; colAge = 4; colGender = 5; colDoc = 6; colMed = 7; colDis = 8;
+    }
+
+    final List<Map<String, dynamic>> out = [];
+    for (int i = hasHeader ? 1 : 0; i < rows.length; i++) {
+      final r = rows[i];
+      final name = _safeCell(r, colName);
+      final phone = _safeCell(r, colPhone);
+      if (name.isEmpty && phone.isEmpty) continue;
+      final rawAge = colAge >= 0 ? _safeCell(r, colAge) : '';
+      final ageInt = _extractAge(rawAge, rawAge);
+      out.add({
+        'opNumber': colOp >= 0 ? _safeCell(r, colOp) : '',
+        'fullName': name,
+        'phone': phone,
+        'address': colAddr >= 0 ? _safeCell(r, colAddr) : '',
+        'age': ageInt > 0 ? ageInt.toString() : '',
+        'dob': ageInt > 0 ? '$ageInt yrs' : rawAge,
+        'gender': (colGender >= 0 ? _safeCell(r, colGender) : '').isNotEmpty ? _safeCell(r, colGender) : 'Not Specified',
+        'doctorConsulted': (colDoc >= 0 ? _safeCell(r, colDoc) : '').isNotEmpty ? _safeCell(r, colDoc) : 'Dr. Jeswin Jose BDS',
+        'medicalHistory': colMed >= 0 ? _safeCell(r, colMed) : '',
+        'diseaseHistory': colDis >= 0 ? _safeCell(r, colDis) : '',
+      });
+    }
+    return out;
+  }
+
   /// Fetches live data from GitHub Cloud repository AND Google Sheet cloud
   static Future<Map<String, dynamic>> fetchCloudData() async {
     final List<Patient> patients = [];
     final List<Appointment> appointments = [];
     final List<Invoice> invoices = [];
     final List<InventoryItem> inventory = [];
+    bool patientsCloudOk = false;
+    bool appointmentsCloudOk = false;
+    bool invoicesCloudOk = false;
 
     // Helper checks to filter out any test dummy data
     bool isDummyPatient(String name, String phone, String id) {
@@ -415,10 +592,11 @@ class ApiService {
     // 1. Fetch Google Apps Script live Patients
     final List<Patient> livePatients = [];
     try {
-      final res = await http.get(Uri.parse('$defaultScriptUrl?action=getPatients')).timeout(const Duration(seconds: 10));
+      final res = await http.get(Uri.parse(_withCacheBuster('$defaultScriptUrl?action=getPatients'))).timeout(const Duration(seconds: 10));
       if (res.statusCode == 200 && res.body.isNotEmpty) {
         final data = jsonDecode(res.body);
         if (data is Map && data['status'] == 'success' && data['data'] is List) {
+          patientsCloudOk = true;
           for (final item in data['data']) {
             final name = item['fullName']?.toString().trim() ?? '';
             final phone = item['phone']?.toString().trim() ?? '';
@@ -609,8 +787,9 @@ class ApiService {
 
     // 2. Always fetch Google Sheet Patients CSV and merge so OP Number / ID / Address / Age from the sheet are never skipped
     try {
-      final res = await http.get(Uri.parse(patientsSheetCsvUrl)).timeout(const Duration(seconds: 10));
+      final res = await http.get(Uri.parse(_withCacheBuster(patientsSheetCsvUrl))).timeout(const Duration(seconds: 10));
       if (res.statusCode == 200 && res.body.isNotEmpty) {
+        patientsCloudOk = true;
         final rows = _parseCsv(res.body);
         if (rows.isNotEmpty) {
           final headers = rows[0];
@@ -811,8 +990,9 @@ class ApiService {
 
     // 3. Fetch Google Sheet Appointments CSV directly + Apps Script status
     try {
-      final res = await http.get(Uri.parse(appointmentsSheetCsvUrl)).timeout(const Duration(seconds: 10));
+      final res = await http.get(Uri.parse(_withCacheBuster(appointmentsSheetCsvUrl))).timeout(const Duration(seconds: 10));
       if (res.statusCode == 200 && res.body.isNotEmpty) {
+        appointmentsCloudOk = true;
         final rows = _parseCsv(res.body);
         if (rows.isNotEmpty) {
           final headers = rows[0];
@@ -879,10 +1059,11 @@ class ApiService {
 
     // Apps Script appointments for latest statuses
     try {
-      final res = await http.get(Uri.parse('$defaultScriptUrl?action=getAppointments&type=all')).timeout(const Duration(seconds: 10));
+      final res = await http.get(Uri.parse(_withCacheBuster('$defaultScriptUrl?action=getAppointments&type=all'))).timeout(const Duration(seconds: 10));
       if (res.statusCode == 200 && res.body.isNotEmpty) {
         final data = jsonDecode(res.body);
         if (data is Map && data['status'] == 'success' && data['data'] is List) {
+          appointmentsCloudOk = true;
           for (final item in data['data']) {
             final aptId = item['appointmentId']?.toString().trim() ?? '';
             final pName = item['patientName']?.toString().trim() ?? '';
@@ -903,8 +1084,9 @@ class ApiService {
 
     // 4. Fetch Google Sheet Invoices CSV & Accounts
     try {
-      final res = await http.get(Uri.parse(invoicesSheetCsvUrl)).timeout(const Duration(seconds: 10));
+      final res = await http.get(Uri.parse(_withCacheBuster(invoicesSheetCsvUrl))).timeout(const Duration(seconds: 10));
       if (res.statusCode == 200 && res.body.isNotEmpty) {
+        invoicesCloudOk = true;
         final rows = _parseCsv(res.body);
         if (rows.isNotEmpty) {
           final headers = rows[0];
@@ -1191,6 +1373,9 @@ class ApiService {
       'appointments': appointments,
       'invoices': invoices,
       'inventory': inventory,
+      'patientsCloudOk': patientsCloudOk,
+      'appointmentsCloudOk': appointmentsCloudOk,
+      'invoicesCloudOk': invoicesCloudOk,
     };
   }
 

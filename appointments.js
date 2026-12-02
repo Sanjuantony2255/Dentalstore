@@ -125,10 +125,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Fetch registered patients in background from Google Apps Script
         try {
-            const res = await fetch(`${SCRIPT_URL}?action=getPatients`);
+            const res = await fetch(`${SCRIPT_URL}?action=getPatients&_ts=${Date.now()}`, { cache: 'no-store' });
             const json = await res.json();
             if (json && json.status === 'success' && Array.isArray(json.data)) {
-                registeredPatients = mergePatients(registeredPatients, json.data);
+                registeredPatients = mergePatients([], json.data);
                 try {
                     localStorage.setItem('dental_cached_patients', JSON.stringify(registeredPatients.slice(0, 300)));
                 } catch (e) {}

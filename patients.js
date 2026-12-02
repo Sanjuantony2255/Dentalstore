@@ -263,6 +263,109 @@ document.addEventListener('DOMContentLoaded', () => {
         refreshPatientsBtn.addEventListener('click', () => fetchRegisteredPatients(true));
     }
 
+    // Import Patients Modal Logic
+    const importPatientsBtn = document.getElementById('importPatientsBtn');
+    const importPatientsModalOverlay = document.getElementById('importPatientsModalOverlay');
+    const closeImportModalBtn = document.getElementById('closeImportModalBtn');
+    const cancelImportBtn = document.getElementById('cancelImportBtn');
+    const importFileInput = document.getElementById('importFileInput');
+    const importPatientsText = document.getElementById('importPatientsText');
+    const importPreviewBox = document.getElementById('importPreviewBox');
+    const downloadSampleCsvBtn = document.getElementById('downloadSampleCsvBtn');
+    const confirmImportBtn = document.getElementById('confirmImportBtn');
+    let parsedImportList = [];
+
+    function updateImportPreview() {
+        const raw = importPatientsText ? importPatientsText.value : '';
+        parsedImportList = C.parsePatientsImportText(raw);
+        if (!importPreviewBox) return;
+        if (!raw.trim()) {
+            importPreviewBox.style.background = '#f8fafc';
+            importPreviewBox.style.color = '#334155';
+            importPreviewBox.textContent = 'Paste CSV/JSON or choose a file to preview patient records.';
+            return;
+        }
+        if (parsedImportList.length === 0) {
+            importPreviewBox.style.background = '#fef2f2';
+            importPreviewBox.style.color = '#b91c1c';
+            importPreviewBox.textContent = 'No valid patient rows found. Ensure each row has a Name or Phone Number.';
+            return;
+        }
+        const previewNames = parsedImportList.slice(0, 4).map(p => `${p.fullName || 'Patient'} (${p.opNumber || 'Auto OP'})`).join(', ');
+        importPreviewBox.style.background = '#f0fdf4';
+        importPreviewBox.style.color = '#166534';
+        importPreviewBox.textContent = `✓ Ready to import ${parsedImportList.length} patient(s): ${previewNames}${parsedImportList.length > 4 ? ' ...' : ''}`;
+    }
+
+    function openImportModal() {
+        if (importPatientsText) importPatientsText.value = '';
+        if (importFileInput) importFileInput.value = '';
+        parsedImportList = [];
+        updateImportPreview();
+        if (importPatientsModalOverlay) importPatientsModalOverlay.classList.add('active');
+    }
+    function closeImportModal() {
+        if (importPatientsModalOverlay) importPatientsModalOverlay.classList.remove('active');
+    }
+
+    if (importPatientsBtn) importPatientsBtn.addEventListener('click', openImportModal);
+    if (closeImportModalBtn) closeImportModalBtn.addEventListener('click', closeImportModal);
+    if (cancelImportBtn) cancelImportBtn.addEventListener('click', closeImportModal);
+    if (importPatientsModalOverlay) {
+        importPatientsModalOverlay.addEventListener('click', (e) => {
+            if (e.target === importPatientsModalOverlay) closeImportModal();
+        });
+    }
+    if (importPatientsText) importPatientsText.addEventListener('input', updateImportPreview);
+    if (importFileInput) {
+        importFileInput.addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                if (importPatientsText) importPatientsText.value = String(ev.target.result || '');
+                updateImportPreview();
+            };
+            reader.readAsText(file);
+        });
+    }
+    if (downloadSampleCsvBtn) {
+        downloadSampleCsvBtn.addEventListener('click', () => {
+            const sample = 'OP Number,Full Name,Phone,Address,Age,Gender,Doctor Consulted,Medical History,Disease History\nOP-2612-101,Asha Nair,9876501234,"Thrissur, Kerala",32,Female,Dr. Jeswin Jose BDS,None,SCALING\n,Rahul Menon,9847001122,"Valakkavu, Thrissur",40,Male,Dr. Jeswin Jose BDS,Diabetes,RCT\n';
+            const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'sample_patients_import.csv';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        });
+    }
+    if (confirmImportBtn) {
+        confirmImportBtn.addEventListener('click', async () => {
+            updateImportPreview();
+            if (parsedImportList.length === 0) {
+                showToast('No Patients', 'Please provide valid CSV or JSON patient rows first.', 'error');
+                return;
+            }
+            confirmImportBtn.disabled = true;
+            confirmImportBtn.textContent = 'Importing...';
+            try {
+                const res = await C.importPatientsToCloud(parsedImportList);
+                closeImportModal();
+                await fetchRegisteredPatients(true);
+                showToast('Patients Imported ✓', res.message || `Imported ${res.importedCount} patient(s) to Google Sheet.`, 'success');
+            } catch (err) {
+                showToast('Import Failed', err.message || 'Could not import patients to Google Sheet.', 'error');
+            } finally {
+                confirmImportBtn.disabled = false;
+                confirmImportBtn.textContent = '📥 Import & Sync to Sheet';
+            }
+        });
+    }
+
     function updateStatsBadges(patients) {
         if (totalPatientsBadge) totalPatientsBadge.textContent = patients.length;
         const visitsTotal = patients.reduce((acc, p) => acc + (p.visitsCount || (p.visits ? p.visits.length : 1)), 0);

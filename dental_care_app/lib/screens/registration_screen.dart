@@ -30,6 +30,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   bool _isRevisit = false;
   bool _isAlreadyRegistered = false;
   bool _opAutoFilled = false;
+  bool _manualOpMode = false;
   bool _isCheckingPatient = false;
   String? _checkStatusMessage;
   bool _checkStatusSuccess = false;
@@ -902,6 +903,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     _isRevisit = false;
     _isAlreadyRegistered = false;
     _opAutoFilled = false;
+    _manualOpMode = false;
     _isCheckingPatient = false;
     _checkStatusMessage = null;
     _checkStatusSuccess = false;
@@ -1011,7 +1013,16 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   children: [
                     Expanded(
                       child: GestureDetector(
-                        onTap: () => setState(() => _isRevisit = false),
+                        onTap: () => setState(() {
+                          _isRevisit = false;
+                          if (_opAutoFilled) {
+                            _isAlreadyRegistered = false;
+                            _suggestedOpNumber = null;
+                            _suggestedPatientName = null;
+                            _opAutoFilled = false;
+                            _opController.clear();
+                          }
+                        }),
                         child: Container(
                           padding: const EdgeInsets.symmetric(vertical: 10),
                           decoration: BoxDecoration(
@@ -1293,27 +1304,68 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         ],
                       ),
                       const SizedBox(height: 14),
+                      if (!(_isAlreadyRegistered && (_suggestedOpNumber?.isNotEmpty ?? false)))
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: _manualOpMode ? const Color(0xFFF0FDFA) : const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: _manualOpMode ? AppTheme.primaryTeal : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.edit_note_rounded, size: 18, color: AppTheme.primaryTeal),
+                              const SizedBox(width: 8),
+                              const Expanded(
+                                child: Text(
+                                  'Enter OP Number Manually',
+                                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+                                ),
+                              ),
+                              Switch.adaptive(
+                                value: _manualOpMode,
+                                activeTrackColor: AppTheme.primaryTeal,
+                                onChanged: (val) {
+                                  setState(() {
+                                    _manualOpMode = val;
+                                    if (val) {
+                                      _opAutoFilled = false;
+                                    }
+                                  });
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
                       Row(
                         children: [
                           Expanded(
                             child: TextFormField(
                               controller: _opController,
                               readOnly: _isAlreadyRegistered && (_suggestedOpNumber?.isNotEmpty ?? false),
-                              onChanged: (_) {
+                              onChanged: (val) {
                                 if (_opAutoFilled) {
                                   setState(() => _opAutoFilled = false);
                                 }
+                                if (!_manualOpMode && val.trim().isNotEmpty) {
+                                  setState(() => _manualOpMode = true);
+                                }
                               },
                               decoration: InputDecoration(
-                                labelText: 'OP / Record Number',
+                                labelText: _manualOpMode ? 'Manual OP Number' : 'OP / Record Number',
                                 prefixIcon: const Icon(Icons.tag, size: 20),
                                 suffixIcon: (_isAlreadyRegistered && (_suggestedOpNumber?.isNotEmpty ?? false))
                                     ? const Icon(Icons.lock_outline, size: 16, color: Color(0xFF0F766E))
                                     : null,
-                                hintText: 'OP-401',
+                                hintText: _manualOpMode ? 'Enter custom OP (e.g. OP-101)' : 'Auto or enter OP-401',
                                 helperText: _isAlreadyRegistered && (_suggestedOpNumber?.isNotEmpty ?? false)
                                     ? 'Fixed permanent OP (auto-filled)'
-                                    : null,
+                                    : (_manualOpMode
+                                        ? 'Manual OP will be saved for this patient'
+                                        : 'Leave blank to auto-assign'),
                                 helperStyle: const TextStyle(
                                   color: Color(0xFF0F766E),
                                   fontWeight: FontWeight.w600,

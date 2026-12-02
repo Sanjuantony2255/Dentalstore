@@ -527,5 +527,54 @@ void main() {
       expect(inv.opNumber, 'OP-2612-9001');
       expect(ApiService.samePatientIdentity(pat, opNumber: 'op26129001'), true);
     });
+
+    test('parsePatientsImportText parses CSV and JSON rows with manual or blank OP', () {
+      const csvInput =
+          'OP Number,Full Name,Phone,Address,Age,Gender,Doctor\n'
+          'OP-M-101,Neha Raj,9847123456,"Thrissur, Kerala",28,Female,Dr. Jeswin Jose BDS\n'
+          ',Arjun K,9847654321,Kochi,35,Male,Dr. Jeswin Jose BDS';
+      final csvParsed = ApiService.parsePatientsImportText(csvInput);
+      expect(csvParsed.length, 2);
+      expect(csvParsed[0]['opNumber'], 'OP-M-101');
+      expect(csvParsed[0]['fullName'], 'Neha Raj');
+      expect(csvParsed[0]['age'], '28');
+      expect(csvParsed[1]['opNumber'], '');
+      expect(csvParsed[1]['fullName'], 'Arjun K');
+
+      const jsonInput = '[{"op":"OP-J-5","name":"Meera","phone":"9995001122","age":31}]';
+      final jsonParsed = ApiService.parsePatientsImportText(jsonInput);
+      expect(jsonParsed.length, 1);
+      expect(jsonParsed[0]['opNumber'], 'OP-J-5');
+      expect(jsonParsed[0]['fullName'], 'Meera');
+    });
+
+    test('clearAllDataLocally removes all patients, invoices, and appointments', () async {
+      final storage = StorageService();
+      await storage.savePatient(Patient(
+        id: 'PAT-DEL-1',
+        opNumber: 'OP-DEL-1',
+        name: 'Delete Test',
+        phone: '9800000001',
+        gender: 'Male',
+        doctor: 'Dr. Jeswin Jose BDS',
+        registrationDate: '2026-12-02',
+      ));
+      expect(storage.patients.isNotEmpty, true);
+
+      await storage.clearAllDataLocally();
+      expect(storage.patients.isEmpty, true);
+      expect(storage.invoices.isEmpty, true);
+      expect(storage.appointments.isEmpty, true);
+    });
+
+    testWidgets('RegistrationScreen shows Enter OP Number Manually switch for new patient', (WidgetTester tester) async {
+      final storage = StorageService();
+      await tester.pumpWidget(MaterialApp(
+        home: RegistrationScreen(storage: storage),
+      ));
+      await tester.pump();
+
+      expect(find.text('Enter OP Number Manually'), findsOneWidget);
+    });
   });
 }

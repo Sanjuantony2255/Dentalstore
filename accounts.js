@@ -533,4 +533,88 @@ document.addEventListener('DOMContentLoaded', () => {
     window.addEventListener('dental_role_changed', (e) => {
         if (e.detail && e.detail.role === 'admin') loadAccountsData(false);
     });
+
+    // Admin Force Delete All Sheet Data
+    const forceDeleteAllBtn = document.getElementById('forceDeleteAllBtn');
+    const forceDeleteModalOverlay = document.getElementById('forceDeleteModalOverlay');
+    const closeForceDeleteModalBtn = document.getElementById('closeForceDeleteModalBtn');
+    const cancelForceDeleteBtn = document.getElementById('cancelForceDeleteBtn');
+    const forceDeleteForm = document.getElementById('forceDeleteForm');
+    const forceDeleteAdminPwd = document.getElementById('forceDeleteAdminPwd');
+    const toggleForceDeletePwdBtn = document.getElementById('toggleForceDeletePwdBtn');
+    const forceDeletePwdError = document.getElementById('forceDeletePwdError');
+    const confirmForceDeleteBtn = document.getElementById('confirmForceDeleteBtn');
+
+    function openForceDeleteModal() {
+        const role = (window.DentalPortal && window.DentalPortal.getRole)
+            ? window.DentalPortal.getRole()
+            : (sessionStorage.getItem('dental_user_role') || 'staff');
+        if (role !== 'admin') {
+            showToast('Admin Only', 'Switch to Admin mode first.', 'error');
+            return;
+        }
+        if (forceDeleteAdminPwd) forceDeleteAdminPwd.value = '';
+        if (forceDeletePwdError) { forceDeletePwdError.style.display = 'none'; forceDeletePwdError.textContent = ''; }
+        if (forceDeleteModalOverlay) forceDeleteModalOverlay.classList.add('active');
+        if (forceDeleteAdminPwd) setTimeout(() => forceDeleteAdminPwd.focus(), 60);
+    }
+
+    function closeForceDeleteModal() {
+        if (forceDeleteModalOverlay) forceDeleteModalOverlay.classList.remove('active');
+    }
+
+    if (forceDeleteAllBtn) forceDeleteAllBtn.addEventListener('click', openForceDeleteModal);
+    if (closeForceDeleteModalBtn) closeForceDeleteModalBtn.addEventListener('click', closeForceDeleteModal);
+    if (cancelForceDeleteBtn) cancelForceDeleteBtn.addEventListener('click', closeForceDeleteModal);
+    if (forceDeleteModalOverlay) {
+        forceDeleteModalOverlay.addEventListener('click', (e) => {
+            if (e.target === forceDeleteModalOverlay) closeForceDeleteModal();
+        });
+    }
+    if (toggleForceDeletePwdBtn && forceDeleteAdminPwd) {
+        toggleForceDeletePwdBtn.addEventListener('click', () => {
+            const isPwd = forceDeleteAdminPwd.type === 'password';
+            forceDeleteAdminPwd.type = isPwd ? 'text' : 'password';
+            toggleForceDeletePwdBtn.textContent = isPwd ? '🙈' : '👁️';
+        });
+    }
+    if (forceDeleteForm) {
+        forceDeleteForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const pwd = (forceDeleteAdminPwd ? forceDeleteAdminPwd.value : '').trim();
+            if (pwd !== '118022') {
+                if (forceDeletePwdError) {
+                    forceDeletePwdError.textContent = 'Incorrect admin password. Delete cancelled.';
+                    forceDeletePwdError.style.display = 'block';
+                }
+                return;
+            }
+            if (confirmForceDeleteBtn) {
+                confirmForceDeleteBtn.disabled = true;
+                confirmForceDeleteBtn.textContent = 'Deleting...';
+            }
+            if (forceDeletePwdError) forceDeletePwdError.style.display = 'none';
+            try {
+                const res = await C.forceDeleteAllData(pwd);
+                closeForceDeleteModal();
+                currentAccountsData = computeAccountsFromInvoices([]);
+                allLedgerTransactions = [];
+                renderDashboardOverview();
+                updateCategoryBreakdown();
+                filterAndRenderLedger();
+                showToast('Sheet Cleared', res.message || 'All Google Sheet data deleted.', 'success');
+                showMessage(res.message || 'All Google Sheet data deleted successfully.', 'success');
+            } catch (err) {
+                if (forceDeletePwdError) {
+                    forceDeletePwdError.textContent = err.message || 'Could not delete Google Sheet data.';
+                    forceDeletePwdError.style.display = 'block';
+                }
+            } finally {
+                if (confirmForceDeleteBtn) {
+                    confirmForceDeleteBtn.disabled = false;
+                    confirmForceDeleteBtn.textContent = 'Delete All Data';
+                }
+            }
+        });
+    }
 });
