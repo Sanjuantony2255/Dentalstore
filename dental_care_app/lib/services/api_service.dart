@@ -591,13 +591,23 @@ class ApiService {
     // Direct Google Apps Script and Google Sheet fetching only (no static dummy data)
     // 1. Fetch Google Apps Script live Patients
     final List<Patient> livePatients = [];
+    bool livePatientsEmpty = false;
+    bool liveInvoicesEmpty = false;
     try {
       final res = await http.get(Uri.parse(_withCacheBuster('$defaultScriptUrl?action=getPatients'))).timeout(const Duration(seconds: 10));
       if (res.statusCode == 200 && res.body.isNotEmpty) {
         final data = jsonDecode(res.body);
         if (data is Map && data['status'] == 'success' && data['data'] is List) {
           patientsCloudOk = true;
-          for (final item in data['data']) {
+          final listData = data['data'] as List;
+          final repTotalInv = data['totalInvoices'];
+          if (listData.isEmpty) {
+            livePatientsEmpty = true;
+            if (repTotalInv is num && repTotalInv == 0) {
+              liveInvoicesEmpty = true;
+            }
+          }
+          for (final item in listData) {
             final name = item['fullName']?.toString().trim() ?? '';
             final phone = item['phone']?.toString().trim() ?? '';
             if (name.isEmpty && phone.isEmpty) continue;
@@ -786,7 +796,8 @@ class ApiService {
     patients.addAll(livePatients);
 
     // 2. Always fetch Google Sheet Patients CSV and merge so OP Number / ID / Address / Age from the sheet are never skipped
-    try {
+    if (!livePatientsEmpty) {
+      try {
       final res = await http.get(Uri.parse(_withCacheBuster(patientsSheetCsvUrl))).timeout(const Duration(seconds: 10));
       if (res.statusCode == 200 && res.body.isNotEmpty) {
         patientsCloudOk = true;
@@ -987,6 +998,7 @@ class ApiService {
         }
       }
     } catch (_) {}
+    }
 
     // 3. Fetch Google Sheet Appointments CSV directly + Apps Script status
     try {
@@ -1083,6 +1095,9 @@ class ApiService {
     } catch (_) {}
 
     // 4. Fetch Google Sheet Invoices CSV & Accounts
+    if (liveInvoicesEmpty) {
+      invoicesCloudOk = true;
+    } else {
     try {
       final res = await http.get(Uri.parse(_withCacheBuster(invoicesSheetCsvUrl))).timeout(const Duration(seconds: 10));
       if (res.statusCode == 200 && res.body.isNotEmpty) {
@@ -1281,6 +1296,7 @@ class ApiService {
         }
       }
     } catch (_) {}
+    }
 
     // Bidirectional OP & address enrichment between Patients and Invoices sheets
     for (int i = 0; i < invoices.length; i++) {

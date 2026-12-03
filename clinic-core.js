@@ -358,6 +358,8 @@
             const aKey = normalizeOpKey(aOp);
             const bKey = normalizeOpKey(bOp);
             if (aKey.length >= 2 && aKey === bKey) return true;
+            // Distinct non-empty OP numbers identify distinct patients even if sharing a phone.
+            return false;
         }
 
         const a10 = last10Digits(a.phone);
@@ -1226,19 +1228,27 @@
                 fetchAppointmentsCsv()
             ]);
 
+            let liveSheetEmpty = false;
             if (patRes.status === 'fulfilled' && patRes.value && patRes.value.status === 'success' && Array.isArray(patRes.value.data)) {
                 cloudPatients = patRes.value.data;
                 patientsCloudOk = true;
                 fromCloud = true;
+                const repTotalInv = typeof patRes.value.totalInvoices === 'number' ? patRes.value.totalInvoices : null;
+                if (patRes.value.data.length === 0 && (repTotalInv === 0 || repTotalInv === null)) {
+                    liveSheetEmpty = true;
+                }
             }
-            if (patCsv.status === 'fulfilled' && patCsv.value && patCsv.value.ok) {
+            if (!liveSheetEmpty && patCsv.status === 'fulfilled' && patCsv.value && patCsv.value.ok) {
                 if (Array.isArray(patCsv.value.items) && patCsv.value.items.length > 0) {
                     cloudPatients = [...cloudPatients, ...patCsv.value.items];
                 }
                 patientsCloudOk = true;
                 fromCloud = true;
             }
-            if (invCsv.status === 'fulfilled' && invCsv.value && invCsv.value.ok) {
+            if (liveSheetEmpty) {
+                cloudInvoices = [];
+                invoicesCloudOk = true;
+            } else if (invCsv.status === 'fulfilled' && invCsv.value && invCsv.value.ok) {
                 cloudInvoices = Array.isArray(invCsv.value.items) ? invCsv.value.items : [];
                 invoicesCloudOk = true;
                 fromCloud = true;
@@ -1724,7 +1734,14 @@ Thank you for choosing Manjaly Dental Care!
         writeJsonStorage(STORAGE_KEYS.invoices, []);
         writeJsonStorage(STORAGE_KEYS.appointments, []);
         writeJsonStorage(STORAGE_KEYS.pendingSync, []);
-        try { localStorage.removeItem('dental_recent_searches'); } catch (_) {}
+        try {
+            localStorage.removeItem('dental_recent_searches');
+            localStorage.removeItem('dental_cached_patients_directory');
+            localStorage.removeItem(STORAGE_KEYS.patients);
+            localStorage.removeItem(STORAGE_KEYS.invoices);
+            localStorage.removeItem(STORAGE_KEYS.appointments);
+            localStorage.removeItem(STORAGE_KEYS.pendingSync);
+        } catch (_) {}
         _lastSyncData = { patients: [], invoices: [], appointments: [], fromCloud: true };
         _lastSyncAt = Date.now();
         _lastSyncPromise = null;

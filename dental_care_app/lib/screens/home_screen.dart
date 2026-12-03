@@ -509,7 +509,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             final confirmedPwd = await promptAdminPasswordValue(
                               context,
                               title: 'Confirm Force Delete All',
-                              subtitle: 'This will permanently delete ALL Patients, Visits, Invoices, and Appointments data from Google Sheets and this device. Enter Admin Password to confirm:',
+                              subtitle: 'This will permanently delete ALL Patients, Visits, Invoices (and all details in them), and Appointments data from Google Sheets, Google Drive, and this device. Enter Admin Password to confirm:',
                               confirmLabel: 'Delete All Data',
                               confirmColor: const Color(0xFFDC2626),
                             );

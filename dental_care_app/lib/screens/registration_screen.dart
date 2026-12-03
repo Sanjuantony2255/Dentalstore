@@ -181,19 +181,31 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   void _checkExistingPatient() {
     final qDigits = _phoneController.text.replaceAll(RegExp(r'\D'), '');
     final q10 = qDigits.length >= 10 ? qDigits.substring(qDigits.length - 10) : '';
+    final nameVal = _nameController.text.trim();
     final opQuery = _opController.text.trim();
     final opKey = ApiService.normalizeOpKey(opQuery);
 
     List<Patient> matches = [];
-    if (q10.isNotEmpty) {
-      matches = widget.storage.patients.where((p) =>
-        ApiService.samePatientIdentity(p, name: _nameController.text, phone: _phoneController.text)
-      ).toList();
-    } else if (opKey.length >= 3 && !_opAutoFilled && _nameController.text.trim().isEmpty) {
+    if (_isRevisit) {
+      if (q10.isNotEmpty) {
+        matches = widget.storage.patients.where((p) =>
+          ApiService.samePatientIdentity(p, name: nameVal, phone: _phoneController.text)
+        ).toList();
+      } else if (opKey.length >= 3 && !_opAutoFilled && nameVal.isEmpty) {
+        matches = widget.storage.patients.where((p) {
+          final pKey = ApiService.normalizeOpKey(p.opNumber);
+          return p.opNumber.trim().isNotEmpty &&
+              (p.opNumber.trim().toLowerCase() == opQuery.toLowerCase() || pKey == opKey);
+        }).toList();
+      }
+    } else if (q10.isNotEmpty && nameVal.length >= 2) {
+      // On New Patient registration page, require both phone and exact/matching name
+      // so family members sharing a phone number do not collide or auto-lock OP.
+      final cleanQName = nameVal.toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
       matches = widget.storage.patients.where((p) {
-        final pKey = ApiService.normalizeOpKey(p.opNumber);
-        return p.opNumber.trim().isNotEmpty &&
-            (p.opNumber.trim().toLowerCase() == opQuery.toLowerCase() || pKey == opKey);
+        final pName = p.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+        return pName == cleanQName &&
+            ApiService.samePatientIdentity(p, name: nameVal, phone: _phoneController.text);
       }).toList();
     }
 
@@ -215,7 +227,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         _isAlreadyRegistered = true;
         _suggestedOpNumber = op.isNotEmpty ? op : null;
         _suggestedPatientName = matched.name;
-        if (op.isNotEmpty && !hasUserTypedOp) {
+        if (op.isNotEmpty && (_isRevisit || !hasUserTypedOp)) {
           _opController.text = op;
           _opAutoFilled = true;
         }
@@ -226,7 +238,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           _addressController.text = bestAddr;
         }
       });
-      if (_nameController.text.trim().isEmpty) {
+      if (_isRevisit && nameVal.isEmpty) {
         _populatePatientData(matched.copyWith(
           opNumber: op.isNotEmpty ? op : matched.opNumber,
           age: bestAge > 0 ? bestAge : matched.age,
@@ -699,11 +711,19 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     final q10 = qDigits.length >= 10 ? qDigits.substring(qDigits.length - 10) : '';
 
     // 1. Check returning patient identity by Phone + Name first
+    final enteredOp = _opController.text.trim();
+    final cleanInputName = _nameController.text.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
     Patient existing = Patient(id: '', opNumber: '', name: '', phone: '', gender: '', doctor: '', registrationDate: '');
     if (q10.isNotEmpty) {
-      final identityMatches = widget.storage.patients.where((p) =>
-        ApiService.samePatientIdentity(p, name: _nameController.text, phone: _phoneController.text)
-      ).toList();
+      final identityMatches = widget.storage.patients.where((p) {
+        if (!_isRevisit && enteredOp.isNotEmpty && p.opNumber.trim().isNotEmpty &&
+            ApiService.normalizeOpKey(p.opNumber) != ApiService.normalizeOpKey(enteredOp)) {
+          // On Registration page with a distinct custom OP entered, only treat as same person if name matches exactly.
+          final pCleanName = p.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+          if (pCleanName != cleanInputName) return false;
+        }
+        return ApiService.samePatientIdentity(p, name: _nameController.text, phone: _phoneController.text);
+      }).toList();
       if (identityMatches.isNotEmpty) {
         existing = identityMatches.firstWhere(
           (p) => p.opNumber.trim().isNotEmpty,
@@ -713,7 +733,6 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     }
 
     // 2. Enforce unique OP number per customer
-    final enteredOp = _opController.text.trim();
     if (enteredOp.isNotEmpty) {
       final opKey = ApiService.normalizeOpKey(enteredOp);
       final opOwner = widget.storage.patients.firstWhere(
@@ -778,9 +797,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     }
     _opController.text = opNumber;
 
-    final patientId = (_isRevisit || existing.id.isNotEmpty) && opNumber.isNotEmpty
-        ? 'PAT-$opNumber'
-        : 'PAT-${DateFormat('ddHHmm').format(now)}';
+    final patientId = existing.id.isNotEmpty
+        ? existing.id
+        : (opNumber.isNotEmpty
+            ? 'PAT-$opNumber'
+            : 'PAT-${DateFormat('ddHHmm').format(now)}');
 
     final effectiveDoctor = _doctor == 'Other (Type Manually)'
         ? (_manualDoctorController.text.trim().isNotEmpty
@@ -1015,10 +1036,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                       child: GestureDetector(
                         onTap: () => setState(() {
                           _isRevisit = false;
+                          _isAlreadyRegistered = false;
+                          _suggestedOpNumber = null;
+                          _suggestedPatientName = null;
                           if (_opAutoFilled) {
-                            _isAlreadyRegistered = false;
-                            _suggestedOpNumber = null;
-                            _suggestedPatientName = null;
                             _opAutoFilled = false;
                             _opController.clear();
                           }
@@ -1304,7 +1325,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         ],
                       ),
                       const SizedBox(height: 14),
-                      if (!(_isAlreadyRegistered && (_suggestedOpNumber?.isNotEmpty ?? false)))
+                      if (!_isRevisit)
                         Container(
                           margin: const EdgeInsets.only(bottom: 10),
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -1345,8 +1366,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                           Expanded(
                             child: TextFormField(
                               controller: _opController,
-                              readOnly: _isAlreadyRegistered && (_suggestedOpNumber?.isNotEmpty ?? false),
+                              readOnly: _isRevisit,
                               onChanged: (val) {
+                                if (_isRevisit) return;
                                 if (_opAutoFilled) {
                                   setState(() => _opAutoFilled = false);
                                 }
@@ -1355,17 +1377,25 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                                 }
                               },
                               decoration: InputDecoration(
-                                labelText: _manualOpMode ? 'Manual OP Number' : 'OP / Record Number',
+                                labelText: _isRevisit
+                                    ? 'Fixed OP Number (Locked)'
+                                    : (_manualOpMode ? 'Manual OP Number' : 'OP / Record Number'),
                                 prefixIcon: const Icon(Icons.tag, size: 20),
-                                suffixIcon: (_isAlreadyRegistered && (_suggestedOpNumber?.isNotEmpty ?? false))
+                                suffixIcon: _isRevisit
                                     ? const Icon(Icons.lock_outline, size: 16, color: Color(0xFF0F766E))
                                     : null,
-                                hintText: _manualOpMode ? 'Enter custom OP (e.g. OP-101)' : 'Auto or enter OP-401',
-                                helperText: _isAlreadyRegistered && (_suggestedOpNumber?.isNotEmpty ?? false)
-                                    ? 'Fixed permanent OP (auto-filled)'
+                                filled: _isRevisit,
+                                fillColor: _isRevisit ? const Color(0xFFF1F5F9) : null,
+                                hintText: _isRevisit
+                                    ? 'Select patient to fill OP'
+                                    : (_manualOpMode ? 'Enter custom OP (e.g. OP-101)' : 'Enter OP or leave blank to auto-assign'),
+                                helperText: _isRevisit
+                                    ? (_opController.text.trim().isNotEmpty
+                                        ? 'Fixed OP Number (locked on Revisit)'
+                                        : 'Search & select patient to auto-fill fixed OP')
                                     : (_manualOpMode
-                                        ? 'Manual OP will be saved for this patient'
-                                        : 'Leave blank to auto-assign'),
+                                        ? 'Manual OP will be saved & fixed for this patient'
+                                        : 'Unlocked — enter OP or leave blank to auto-assign'),
                                 helperStyle: const TextStyle(
                                   color: Color(0xFF0F766E),
                                   fontWeight: FontWeight.w600,

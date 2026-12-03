@@ -37,8 +37,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const addressInput = document.getElementById('address');
     const ageInput = document.getElementById('age');
     const opNumberInput = document.getElementById('opNumber');
+    const opNumberLabel = document.getElementById('opNumberLabel');
+    const manualOpRow = document.getElementById('manualOpRow');
     const manualOpToggle = document.getElementById('manualOpToggle');
     const manualOpHint = document.getElementById('manualOpHint');
+    const opLockBadge = document.getElementById('opLockBadge');
+    const opLockBadgeText = document.getElementById('opLockBadgeText');
     const registrationDateInput = document.getElementById('registrationDate');
     const genderSelect = document.getElementById('gender');
     const alreadyRegisteredAlert = document.getElementById('alreadyRegisteredAlert');
@@ -129,15 +133,51 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // 2. Mode Switcher (New Patient vs Revisit Consultation - like the app)
+    function syncOpLockState() {
+        if (!opNumberInput) return;
+        if (isRevisitMode) {
+            opNumberInput.readOnly = true;
+            opNumberInput.style.background = '#f1f5f9';
+            opNumberInput.style.cursor = 'not-allowed';
+            if (manualOpRow) manualOpRow.style.display = 'none';
+            if (opLockBadge) opLockBadge.style.display = 'flex';
+            if (opLockBadgeText) {
+                opLockBadgeText.textContent = opNumberInput.value.trim()
+                    ? 'Fixed OP Number (locked on Revisit page)'
+                    : 'Search & select returning patient to auto-fill fixed OP';
+            }
+            if (opNumberLabel) opNumberLabel.textContent = 'Fixed OP Number (Locked)';
+        } else {
+            opNumberInput.readOnly = false;
+            opNumberInput.style.background = '';
+            opNumberInput.style.cursor = '';
+            if (manualOpRow) manualOpRow.style.display = 'flex';
+            if (opLockBadge) opLockBadge.style.display = 'none';
+            if (opNumberLabel) opNumberLabel.textContent = 'OP Number (Optional / Auto)';
+            if (manualOpHint && (!manualOpToggle || !manualOpToggle.checked)) {
+                manualOpHint.textContent = 'Unlocked — enter OP Number or leave blank to auto-assign';
+            }
+        }
+    }
+
     function setRegistrationMode(mode) {
         isRevisitMode = (mode === 'revisit');
         if (modeNewPatientBtn) modeNewPatientBtn.classList.toggle('active', !isRevisitMode);
         if (modeRevisitBtn) modeRevisitBtn.classList.toggle('active', isRevisitMode);
         if (revisitPickerBar) revisitPickerBar.style.display = isRevisitMode ? 'flex' : 'none';
+        if (!isRevisitMode) {
+            if (alreadyRegisteredAlert) alreadyRegisteredAlert.style.display = 'none';
+            if (opNumberInput && opNumberInput.dataset.autoFilled === 'true') {
+                opNumberInput.value = '';
+                delete opNumberInput.dataset.autoFilled;
+            }
+        }
+        syncOpLockState();
     }
 
     if (modeNewPatientBtn) modeNewPatientBtn.addEventListener('click', () => setRegistrationMode('new'));
     if (modeRevisitBtn) modeRevisitBtn.addEventListener('click', () => setRegistrationMode('revisit'));
+    syncOpLockState();
 
     function populatePatientFields(p) {
         if (!p) return;
@@ -516,11 +556,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function setAlreadyRegisteredValidation(opNo) {
         if (opNumberInput && opNo) {
-            opNumberInput.value = opNo;
-            opNumberInput.dataset.autoFilled = 'true';
+            const userTypedOwnOp = !isRevisitMode && opNumberInput.value.trim() && opNumberInput.dataset.autoFilled !== 'true';
+            if (!userTypedOwnOp) {
+                opNumberInput.value = opNo;
+                opNumberInput.dataset.autoFilled = 'true';
+            }
         }
         if (suggestedOpBadge && opNo) suggestedOpBadge.textContent = opNo;
         if (alreadyRegisteredAlert && opNo) alreadyRegisteredAlert.style.display = 'flex';
+        syncOpLockState();
     }
 
     function clearAlreadyRegisteredValidation() {
@@ -529,6 +573,7 @@ document.addEventListener('DOMContentLoaded', () => {
             opNumberInput.value = '';
             delete opNumberInput.dataset.autoFilled;
         }
+        syncOpLockState();
     }
 
     function normalizePersonName(val) {
@@ -704,6 +749,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
             if (match) {
+                setRegistrationMode('revisit');
                 if (phoneInput && !phoneInput.value.trim() && match.phone) {
                     phoneInput.value = match.phone;
                 }
@@ -742,7 +788,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const phoneVal = phoneInput.value.trim();
         const phone10 = C.last10Digits(phoneVal);
 
-        if (phone10.length < 10 && nameVal.length < 2 && !opNumberInput.value) {
+        if (!isRevisitMode && (nameVal.length < 2 || phone10.length < 10)) {
+            clearAlreadyRegisteredValidation();
+            return;
+        }
+        if (isRevisitMode && phone10.length < 10 && nameVal.length < 2 && !opNumberInput.value) {
             clearAlreadyRegisteredValidation();
             return;
         }
@@ -750,12 +800,20 @@ document.addEventListener('DOMContentLoaded', () => {
         isOpLookupInProgress = true;
         try {
             const match = await lookupPatientFromSheet(fullNameInput ? fullNameInput.value : '', phoneVal, opNumberInput.value, {
-                requireNameAndPhone: false,
+                requireNameAndPhone: !isRevisitMode,
                 forceCloud: false
             });
             if (match) {
+                // On Registration page, only match exact full name + phone so family members sharing a phone are not confused.
+                if (!isRevisitMode) {
+                    const mName = normalizePersonName(match.fullName || match.patientName || match.name);
+                    if (mName !== nameVal) {
+                        clearAlreadyRegisteredValidation();
+                        return;
+                    }
+                }
                 const hadOp = Boolean(opNumberInput.value);
-                applyMatchedPatientFields(match, { overwrite: false });
+                applyMatchedPatientFields(match, { overwrite: isRevisitMode });
                 if (match.opNumber && !hadOp) {
                     showToast('Already Registered Patient', `Recognized patient! Preserving OP: ${match.opNumber}`, 'info');
                 }
@@ -782,13 +840,15 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (opNumberInput) {
         opNumberInput.addEventListener('input', () => {
+            if (isRevisitMode) return;
             delete opNumberInput.dataset.autoFilled;
             if (manualOpToggle && opNumberInput.value.trim()) {
                 manualOpToggle.checked = true;
-                if (manualOpHint) manualOpHint.textContent = 'Manual OP will be saved';
+                if (manualOpHint) manualOpHint.textContent = 'Manual OP will be saved & fixed for this patient';
             }
         });
         opNumberInput.addEventListener('blur', () => {
+            if (isRevisitMode) return;
             if (manualOpToggle && manualOpToggle.checked && !isRevisitMode) return;
             if (opNumberInput.value.trim().length >= 3 && (!phoneInput || C.digitsOnly(phoneInput.value).length < 10)) {
                 checkAndFillExistingOpNumber();
@@ -797,13 +857,18 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (manualOpToggle && opNumberInput) {
         manualOpToggle.addEventListener('change', () => {
+            if (isRevisitMode) {
+                manualOpToggle.checked = false;
+                syncOpLockState();
+                return;
+            }
             if (manualOpToggle.checked) {
                 delete opNumberInput.dataset.autoFilled;
                 opNumberInput.readOnly = false;
                 if (manualOpHint) manualOpHint.textContent = 'Type custom OP (e.g. OP-101)';
                 opNumberInput.focus();
             } else {
-                if (manualOpHint) manualOpHint.textContent = 'Leave blank to auto-assign';
+                if (manualOpHint) manualOpHint.textContent = 'Unlocked — enter OP Number or leave blank to auto-assign';
             }
         });
     }
@@ -871,7 +936,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (registrationDateInput) registrationDateInput.value = C.localDateYmd();
         clearAlreadyRegisteredValidation();
         if (manualOpToggle) manualOpToggle.checked = false;
-        if (manualOpHint) manualOpHint.textContent = 'Leave blank to auto-assign';
+        if (manualOpHint) manualOpHint.textContent = 'Unlocked — enter OP Number or leave blank to auto-assign';
         setCheckPatientStatus('');
         setRegistrationMode('new');
     }
@@ -920,7 +985,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
         let matchedPatient = null;
         if (rawPhone10.length >= 10 || rawName.length >= 2) {
-            matchedPatient = allKnown.find(p => C.samePatientIdentity(p, { fullName: data.fullName, phone: data.phone }));
+            matchedPatient = allKnown.find(p => {
+                if (!isRevisitMode && enteredOp && !wasAutoFilledOp && p.opNumber) {
+                    const pOpKey = C.normalizeOpKey(p.opNumber);
+                    const eOpKey = C.normalizeOpKey(enteredOp);
+                    if (pOpKey && eOpKey && pOpKey !== eOpKey && normalizePersonName(p.fullName || p.name) !== rawName) {
+                        return false;
+                    }
+                }
+                return C.samePatientIdentity(p, { fullName: data.fullName, phone: data.phone });
+            });
         }
 
         if (enteredOp) {

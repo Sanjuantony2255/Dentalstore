@@ -575,6 +575,39 @@ void main() {
       await tester.pump();
 
       expect(find.text('Enter OP Number Manually'), findsOneWidget);
+
+      // Registration page: OP Number must NOT be locked (readOnly == false)
+      final opFieldNew = tester.widget<TextField>(
+        find.descendant(
+          of: find.widgetWithText(TextFormField, 'OP / Record Number'),
+          matching: find.byType(TextField),
+        ),
+      );
+      expect(opFieldNew.readOnly, false);
+
+      // Revisit page: OP Number MUST be locked (readOnly == true)
+      await tester.tap(find.text('🔄 Revisit Consultation'));
+      await tester.pump();
+
+      final opFieldRevisit = tester.widget<TextField>(
+        find.descendant(
+          of: find.widgetWithText(TextFormField, 'Fixed OP Number (Locked)'),
+          matching: find.byType(TextField),
+        ),
+      );
+      expect(opFieldRevisit.readOnly, true);
+
+      // Switching back to New Patient unlocks OP Number again
+      await tester.tap(find.text('✨ New Patient'));
+      await tester.pump();
+
+      final opFieldUnlockedAgain = tester.widget<TextField>(
+        find.descendant(
+          of: find.widgetWithText(TextFormField, 'OP / Record Number'),
+          matching: find.byType(TextField),
+        ),
+      );
+      expect(opFieldUnlockedAgain.readOnly, false);
     });
   });
 }

@@ -213,13 +213,16 @@ class StorageService extends ChangeNotifier {
     }
   }
 
-  /// Clears all local clinic records (used after Admin Force Delete All).
+  /// Clears all local clinic records including all invoices and details (used after Admin Force Delete All).
   Future<void> clearAllDataLocally() async {
     _patients.clear();
     _appointments.clear();
     _invoices.clear();
     try {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('manjaly_patients');
+      await prefs.remove('manjaly_appointments');
+      await prefs.remove('manjaly_invoices');
       await prefs.remove('manjaly_pending_registrations');
     } catch (_) {}
     await _persist();

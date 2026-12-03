@@ -792,8 +792,10 @@ function handlePatientRegistration(ss, data) {
 
         var phoneMatches = inputPhoneDigits && rowPhoneDigits && (inputPhoneDigits === rowPhoneDigits || (inputPhoneDigits.length >= 10 && rowPhoneDigits.length >= 10 && inputPhoneDigits.slice(-10) === rowPhoneDigits.slice(-10)));
         var nameMatches = inputName && rowName && (inputName === rowName || inputName.indexOf(rowName) !== -1 || rowName.indexOf(inputName) !== -1);
-        var opMatchesInput = Boolean(inputOp && rowOp && (inputOp.toLowerCase() === rowOp.toLowerCase() || (inputOpKey.length >= 2 && rowOp.toLowerCase().replace(/[^a-z0-9]/g, '') === inputOpKey)));
-        var sameCustomer = Boolean((phoneMatches && (nameMatches || !inputName || !rowName)) || (opMatchesInput && (!inputName || !rowName || nameMatches)));
+        var rowOpKey = rowOp ? rowOp.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+        var opConflict = Boolean(inputOpKey && rowOpKey && inputOpKey !== rowOpKey && inputName !== rowName);
+        var opMatchesInput = Boolean(inputOp && rowOp && (inputOp.toLowerCase() === rowOp.toLowerCase() || (inputOpKey.length >= 2 && rowOpKey === inputOpKey)));
+        var sameCustomer = !opConflict && Boolean((phoneMatches && (nameMatches || !inputName || !rowName)) || (opMatchesInput && (!inputName || !rowName || nameMatches)));
 
         if (sameCustomer) {
           if (rowOp && !existingOpNumber) {
@@ -2331,8 +2333,9 @@ function handleGetPatients(ss) {
           var nameMatch = cleanName && pName && (cleanName === pName || cleanName.indexOf(pName) !== -1 || pName.indexOf(cleanName) !== -1);
           var phoneMatch = phoneDigits && pDigits && (phoneDigits === pDigits || (phoneDigits.length >= 10 && pDigits.length >= 10 && phoneDigits.slice(-10) === pDigits.slice(-10)));
           var opMatch = rawOp && p.opNumber && (rawOp.toLowerCase() === p.opNumber.toLowerCase());
+          var opConflict = rawOp && p.opNumber && (rawOp.toLowerCase().replace(/[^a-z0-9]/g, '') !== p.opNumber.toLowerCase().replace(/[^a-z0-9]/g, ''));
 
-          if (opMatch || (phoneMatch && (nameMatch || !cleanName || !pName))) {
+          if (opMatch || (!opConflict && phoneMatch && (nameMatch || !cleanName || !pName))) {
             existingKey = k;
             break;
           }
@@ -3095,41 +3098,113 @@ function handleForceDeleteAll(ss, data) {
     });
   }
 
-  var targetNames = ["Patients", "Visits", "Patient_Visits", "Invoices", "Appointments"];
+  var exactNames = {
+    'patients': true,
+    'patient': true,
+    'visits': true,
+    'visit': true,
+    'patient_visits': true,
+    'patient visits': true,
+    'invoices': true,
+    'invoice': true,
+    'bills': true,
+    'billing': true,
+    'appointments': true,
+    'appointment': true
+  };
+  var targetSheets = [];
+  var seenSheetIds = {};
+  var addSheetIfTarget = function(sh) {
+    if (!sh) return;
+    var sId = sh.getSheetId();
+    if (seenSheetIds[sId]) return;
+    seenSheetIds[sId] = true;
+    targetSheets.push(sh);
+  };
+
+  var allSheets = ss.getSheets();
+  for (var si = 0; si < allSheets.length; si++) {
+    var sh = allSheets[si];
+    var sNameLower = (sh.getName() || '').toString().toLowerCase().trim();
+    if (sNameLower.indexOf('pharmacy') !== -1 || sNameLower.indexOf('stock') !== -1 || sNameLower.indexOf('inventory') !== -1) {
+      continue;
+    }
+    if (exactNames[sNameLower] ||
+        sNameLower.indexOf('invoice') !== -1 ||
+        sNameLower.indexOf('patient') !== -1 ||
+        sNameLower.indexOf('visit') !== -1 ||
+        sNameLower.indexOf('appointment') !== -1 ||
+        sNameLower.indexOf('bill') !== -1) {
+      addSheetIfTarget(sh);
+    }
+  }
+  try { addSheetIfTarget(getVisitsSheet(ss)); } catch (e1) {}
+  try { addSheetIfTarget(ss.getSheetByName("Invoices")); } catch (e2) {}
+  try { addSheetIfTarget(ss.getSheetByName("Appointments")); } catch (e3) {}
+
   var clearedSheets = [];
   var clearedRows = 0;
 
-  for (var i = 0; i < targetNames.length; i++) {
-    var sheet = ss.getSheetByName(targetNames[i]);
+  for (var i = 0; i < targetSheets.length; i++) {
+    var sheet = targetSheets[i];
     if (!sheet) continue;
     var lastRow = sheet.getLastRow();
+    var maxRows = sheet.getMaxRows();
+    var maxCols = Math.max(sheet.getLastColumn(), sheet.getMaxColumns(), 1);
     if (lastRow > 1) {
       var rowsToClear = lastRow - 1;
       clearedRows += rowsToClear;
       try {
-        // Keep at least 1 blank row below header if sheet has no extra rows beyond lastRow
-        if (sheet.getMaxRows() > lastRow) {
+        sheet.getRange(2, 1, maxRows - 1, maxCols).clearContent();
+      } catch (clearErr) {
+        try {
+          sheet.getRange(2, 1, rowsToClear, Math.max(sheet.getLastColumn(), 1)).clearContent();
+        } catch (clearErr2) {}
+      }
+      try {
+        if (maxRows > lastRow) {
           sheet.deleteRows(2, rowsToClear);
-        } else {
-          var lastCol = Math.max(sheet.getLastColumn(), 1);
-          sheet.getRange(2, 1, rowsToClear, lastCol).clearContent();
-          if (rowsToClear > 1) {
-            sheet.deleteRows(3, rowsToClear - 1);
-          }
+        } else if (rowsToClear > 1) {
+          sheet.deleteRows(3, rowsToClear - 1);
         }
-      } catch (delErr) {
-        var lastColFallback = Math.max(sheet.getLastColumn(), 1);
-        sheet.getRange(2, 1, rowsToClear, lastColFallback).clearContent();
+      } catch (delErr) {}
+    } else if (maxRows > 1) {
+      try {
+        sheet.getRange(2, 1, maxRows - 1, maxCols).clearContent();
+      } catch (clearEmptyErr) {}
+    }
+    clearedSheets.push(sheet.getName());
+  }
+
+  // Also trash all saved HTML invoice files inside Google Drive "Patient Invoices" folder
+  var clearedDriveFiles = 0;
+  try {
+    var folders = DriveApp.getFoldersByName("Patient Invoices");
+    while (folders.hasNext()) {
+      var folder = folders.next();
+      var files = folder.getFiles();
+      while (files.hasNext()) {
+        var f = files.next();
+        try {
+          f.setTrashed(true);
+          clearedDriveFiles++;
+        } catch (fileErr) {}
       }
     }
-    clearedSheets.push(targetNames[i]);
+  } catch (driveDelErr) {
+    Logger.log("Drive invoice cleanup notice: " + driveDelErr.toString());
   }
+
+  try {
+    SpreadsheetApp.flush();
+  } catch (flushErr) {}
 
   return createJsonResponse({
     status: 'success',
-    message: 'All sheet data deleted successfully (' + clearedRows + ' row(s) cleared).',
+    message: 'All Patients, Visits, Invoices (all details), and Appointments deleted successfully (' + clearedRows + ' row(s), ' + clearedDriveFiles + ' invoice file(s) cleared).',
     clearedSheets: clearedSheets,
-    clearedRows: clearedRows
+    clearedRows: clearedRows,
+    clearedDriveFiles: clearedDriveFiles
   });
 }
 

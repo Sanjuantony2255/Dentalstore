@@ -25,7 +25,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     final confirmedPwd = await promptAdminPasswordValue(
       context,
       title: 'Confirm Force Delete All',
-      subtitle: 'This will permanently delete ALL Patients, Visits, Invoices, and Appointments data from Google Sheets and this device. Enter Admin Password to confirm:',
+      subtitle: 'This will permanently delete ALL Patients, Visits, Invoices (and all details in them), and Appointments data from Google Sheets, Google Drive, and this device. Enter Admin Password to confirm:',
       confirmLabel: 'Delete All Data',
       confirmColor: const Color(0xFFDC2626),
     );
@@ -496,7 +496,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                       ),
                       const SizedBox(height: 6),
                       const Text(
-                        'Permanently delete all Patients, Visits, Invoices, and Appointments rows from Google Sheets & local cache. Requires Admin Password confirmation.',
+                        'Permanently delete all Patients, Visits, Invoices (and all details in them), and Appointments from Google Sheets, Google Drive & local cache. Requires Admin Password confirmation.',
                         style: TextStyle(fontSize: 12, color: Color(0xFF7F1D1D), height: 1.35),
                       ),
                       const SizedBox(height: 12),
