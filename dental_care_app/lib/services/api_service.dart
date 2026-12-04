@@ -126,6 +126,8 @@ class ApiService {
           'xrayCharge': invoice.xrayCharge.toString(),
           'pharmacyCharge': invoice.pharmacyCharge.toString(),
           'totalAmount': invoice.totalAmount.toString(),
+          'advancePayment': invoice.advancePayment.toString(),
+          'balanceRemaining': invoice.balanceRemaining.toString(),
           'paymentMode': invoice.paymentMode,
           'notes': invoice.notes,
           'date': invoice.date,
@@ -292,6 +294,7 @@ class ApiService {
       final qKey = normalizeOpKey(qOp);
       final aKey = normalizeOpKey(aOp);
       if (qKey.length >= 2 && qKey == aKey) return true;
+      return false;
     }
 
     final qName = name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
@@ -652,6 +655,8 @@ class ApiService {
                   final vConsult = (v['consultationCharge'] as num?)?.toDouble() ?? double.tryParse(v['consultationCharge']?.toString() ?? '') ?? 0.0;
                   final vXray = (v['xrayCharge'] as num?)?.toDouble() ?? double.tryParse(v['xrayCharge']?.toString() ?? '') ?? 0.0;
                   final vPharm = (v['pharmacyCharge'] as num?)?.toDouble() ?? double.tryParse(v['pharmacyCharge']?.toString() ?? '') ?? 0.0;
+                  final vAdvance = (v['advancePayment'] as num?)?.toDouble() ?? double.tryParse((v['advancePayment'] ?? v['advancePaid'] ?? v['advance'])?.toString() ?? '') ?? 0.0;
+                  final vBalance = (v['balanceRemaining'] as num?)?.toDouble() ?? double.tryParse((v['balanceRemaining'] ?? v['balanceDue'] ?? v['balance'])?.toString() ?? '') ?? 0.0;
                   final vPayMode = v['paymentMode']?.toString() ?? 'Cash';
 
                   List<CustomChargeItem> vCustoms = [];
@@ -690,6 +695,8 @@ class ApiService {
                     xrayCharge: vXray,
                     pharmacyCharge: vPharm,
                     treatmentCharge: vTreatCharge,
+                    advancePayment: vAdvance,
+                    balanceRemaining: vBalance,
                     customCharges: vCustoms,
                   ));
 
@@ -711,6 +718,8 @@ class ApiService {
                       treatmentRate: vTreatRate,
                       customCharges: vCustoms,
                       totalAmount: vTot,
+                      advancePayment: vAdvance,
+                      balanceRemaining: vBalance,
                       paymentMode: vPayMode,
                       notes: vNotes,
                     );
@@ -725,6 +734,8 @@ class ApiService {
                         xrayCharge: invoices[exIdx].xrayCharge > 0 ? invoices[exIdx].xrayCharge : visitInv.xrayCharge,
                         pharmacyCharge: invoices[exIdx].pharmacyCharge > 0 ? invoices[exIdx].pharmacyCharge : visitInv.pharmacyCharge,
                         customCharges: invoices[exIdx].customCharges.isNotEmpty ? invoices[exIdx].customCharges : visitInv.customCharges,
+                        advancePayment: invoices[exIdx].advancePayment > 0 ? invoices[exIdx].advancePayment : visitInv.advancePayment,
+                        balanceRemaining: invoices[exIdx].balanceRemaining > 0 ? invoices[exIdx].balanceRemaining : visitInv.balanceRemaining,
                         opNumber: invoices[exIdx].opNumber.isNotEmpty ? invoices[exIdx].opNumber : visitInv.opNumber,
                         address: invoices[exIdx].address.isNotEmpty ? invoices[exIdx].address : visitInv.address,
                       );
@@ -831,6 +842,8 @@ class ApiService {
             final colPharm = _findCol(headers, ['pharm', 'medicin'], 12);
             final colCustom = _findCol(headers, ['custom charges', 'custom', 'extra'], -1);
             final colTotal = _findCol(headers, ['total', 'amount'], 13);
+            final colAdvance = _findCol(headers, ['advance payment', 'advance paid', 'advance'], -1);
+            final colBalance = _findCol(headers, ['balance remaining', 'balance due', 'balance'], -1);
             final colInv = _findCol(headers, ['invoice'], 16, excludes: ['drive', 'url']);
 
             final List<Patient> csvPatients = [];
@@ -894,6 +907,8 @@ class ApiService {
 
               final rawInv = _safeCell(r, colInv);
               final invNo = rawInv.isNotEmpty ? rawInv : 'INV-SHEET';
+              final advAmt = colAdvance >= 0 ? (double.tryParse(_safeCell(r, colAdvance).replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0.0) : 0.0;
+              final balAmt = colBalance >= 0 ? (double.tryParse(_safeCell(r, colBalance).replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0.0) : 0.0;
 
               final visitDate = timestamp.split(' ').first;
               final visit = VisitRecord(
@@ -906,6 +921,8 @@ class ApiService {
                 xrayCharge: xCharge,
                 pharmacyCharge: pCharge,
                 treatmentCharge: tCharge,
+                advancePayment: advAmt,
+                balanceRemaining: balAmt,
                 customCharges: customs,
               );
 
@@ -1126,6 +1143,8 @@ class ApiService {
           final colPharm = _findCol(headers, ['pharm', 'medicin', 'medicine'], -1);
           final colCustom = _findCol(headers, ['custom charges', 'custom', 'extra'], -1);
           final colTotal = _findCol(headers, ['total amount', 'total', 'amount', 'fee'], -1);
+          final colAdvance = _findCol(headers, ['advance payment', 'advance paid', 'advance'], -1);
+          final colBalance = _findCol(headers, ['balance remaining', 'balance due', 'balance'], -1);
           final colPayMode = _findCol(headers, ['payment mode', 'payment', 'mode', 'method'], -1);
           final colAddress = _findCol(headers, ['address', 'place', 'location', 'city'], -1);
 
@@ -1152,6 +1171,8 @@ class ApiService {
             String rawPharm = colPharm >= 0 ? _safeCell(r, colPharm) : '';
             String rawCustom = colCustom >= 0 ? _safeCell(r, colCustom) : '';
             String rawTotal = colTotal >= 0 ? _safeCell(r, colTotal) : '';
+            String rawAdvance = colAdvance >= 0 ? _safeCell(r, colAdvance) : '';
+            String rawBalance = colBalance >= 0 ? _safeCell(r, colBalance) : '';
             String rawPayMode = colPayMode >= 0 ? _safeCell(r, colPayMode) : '';
             String rawAddress = colAddress >= 0 ? _safeCell(r, colAddress) : '';
 
@@ -1219,6 +1240,8 @@ class ApiService {
             }
 
             final rawTot = double.tryParse(rawTotal.replaceAll(RegExp(r'[^0-9.]'), ''));
+            final advAmt = double.tryParse(rawAdvance.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0.0;
+            final balAmt = double.tryParse(rawBalance.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0.0;
             final customSum = customs.fold<double>(0.0, (s, c) => s + c.amount);
             final total = (rawTot != null && rawTot > 0) ? rawTot : (consult + xray + pharm + tCharge + customSum);
             final payMode = rawPayMode.isNotEmpty ? rawPayMode : 'Cash';
@@ -1272,6 +1295,8 @@ class ApiService {
               treatmentRate: resolvedRate,
               customCharges: customs,
               totalAmount: total,
+              advancePayment: advAmt,
+              balanceRemaining: balAmt,
               paymentMode: payMode,
             );
 
@@ -1284,6 +1309,8 @@ class ApiService {
                 consultationCharge: inv.consultationCharge > 0 ? inv.consultationCharge : cur.consultationCharge,
                 xrayCharge: inv.xrayCharge > 0 ? inv.xrayCharge : cur.xrayCharge,
                 pharmacyCharge: inv.pharmacyCharge > 0 ? inv.pharmacyCharge : cur.pharmacyCharge,
+                advancePayment: inv.advancePayment > 0 ? inv.advancePayment : cur.advancePayment,
+                balanceRemaining: inv.balanceRemaining > 0 ? inv.balanceRemaining : cur.balanceRemaining,
                 opNumber: inv.opNumber.isNotEmpty ? inv.opNumber : cur.opNumber,
                 address: inv.address.isNotEmpty ? inv.address : cur.address,
                 notes: inv.notes.isNotEmpty ? inv.notes : cur.notes,

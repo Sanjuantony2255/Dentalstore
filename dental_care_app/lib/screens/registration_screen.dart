@@ -51,6 +51,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   final _consultationController = TextEditingController();
   final _xrayController = TextEditingController();
   final _pharmacyController = TextEditingController();
+  final _advancePaymentController = TextEditingController();
   final _notesController = TextEditingController();
   bool _isSubmitting = false;
 
@@ -123,6 +124,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     _treatmentChargeController.dispose();
     _xrayController.dispose();
     _pharmacyController.dispose();
+    _advancePaymentController.dispose();
     _notesController.dispose();
     for (final row in _customChargeRows) {
       row['title']?.dispose();
@@ -157,6 +159,20 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       customs += (double.tryParse(row['amount']?.text ?? '') ?? 0.0).clamp(0.0, double.infinity);
     }
     return c + t + x + p + customs;
+  }
+
+  double get _advancePayment {
+    final raw = _advancePaymentController.text.trim();
+    final isPending = _paymentMode.toLowerCase().contains('pending');
+    if (raw.isEmpty && !isPending) return 0.0;
+    return (double.tryParse(raw) ?? 0.0).clamp(0.0, double.infinity);
+  }
+
+  double get _balanceRemaining {
+    final raw = _advancePaymentController.text.trim();
+    final isPending = _paymentMode.toLowerCase().contains('pending');
+    if (raw.isEmpty && !isPending) return 0.0;
+    return (_totalAmount - _advancePayment).clamp(0.0, double.infinity);
   }
 
   void _addCustomChargeRow([String title = '', String amount = '']) {
@@ -843,6 +859,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       xrayCharge: xrayVal,
       pharmacyCharge: pharmVal,
       treatmentCharge: tChargeVal,
+      advancePayment: _advancePayment,
+      balanceRemaining: _balanceRemaining,
       customCharges: customChargesList,
     );
 
@@ -882,6 +900,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       pharmacyCharge: pharmVal,
       customCharges: customChargesList,
       totalAmount: _totalAmount,
+      advancePayment: _advancePayment,
+      balanceRemaining: _balanceRemaining,
       paymentMode: _paymentMode,
       notes: _notesController.text.trim(),
     );
@@ -948,6 +968,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     _treatmentChargeController.clear();
     _xrayController.clear();
     _pharmacyController.clear();
+    _advancePaymentController.clear();
     for (final row in _customChargeRows) {
       row['title']?.dispose();
       row['amount']?.dispose();
@@ -1819,6 +1840,54 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                           hintText: 'e.g. Paid in full, Next visit in 5 days',
                         ),
                       ),
+                      const SizedBox(height: 14),
+
+                      // Advance Payment & Balance Remaining
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _advancePaymentController,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              decoration: const InputDecoration(
+                                labelText: 'Advance Payment (₹)',
+                                prefixIcon: Icon(Icons.account_balance_wallet_outlined, size: 20),
+                                hintText: 'Optional',
+                              ),
+                              onChanged: (_) => setState(() {}),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: const Color(0xFFCBD5E1)),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Balance Remaining',
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    currency.format(_balanceRemaining),
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                      color: _balanceRemaining > 0 ? const Color(0xFFB45309) : AppTheme.primaryTeal,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                       const SizedBox(height: 16),
 
                       // Total Calculation Box
@@ -1829,25 +1898,47 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(color: AppTheme.primarySubtle, width: 2),
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        child: Column(
                           children: [
-                            const Text(
-                              'TOTAL DUE:',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF0F172A),
-                              ),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text(
+                                  'TOTAL DUE:',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF0F172A),
+                                  ),
+                                ),
+                                Text(
+                                  currency.format(_totalAmount),
+                                  style: const TextStyle(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppTheme.primaryTeal,
+                                  ),
+                                ),
+                              ],
                             ),
-                            Text(
-                              currency.format(_totalAmount),
-                              style: const TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w900,
-                                color: AppTheme.primaryTeal,
+                            if (_advancePayment > 0 || _balanceRemaining > 0) ...[
+                              const Divider(height: 16),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text('Advance Paid:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF334155))),
+                                  Text(currency.format(_advancePayment), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF0F766E))),
+                                ],
                               ),
-                            ),
+                              const SizedBox(height: 4),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text('Balance Remaining:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF92400E))),
+                                  Text(currency.format(_balanceRemaining), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFFB45309))),
+                                ],
+                              ),
+                            ],
                           ],
                         ),
                       ),

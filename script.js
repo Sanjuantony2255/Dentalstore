@@ -72,6 +72,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const pharmacyInput = document.getElementById('pharmacyCharge');
     const displayTotal = document.getElementById('displayTotal');
     const totalAmountInput = document.getElementById('totalAmount');
+    const advancePaymentInput = document.getElementById('advancePayment');
+    const balanceRemainingInput = document.getElementById('balanceRemaining');
     const paymentModeSelect = document.getElementById('paymentMode');
     const chargeOptionSelect = document.getElementById('chargeOptionSelect');
     const applyChargeOptionBtn = document.getElementById('applyChargeOptionBtn');
@@ -347,10 +349,22 @@ document.addEventListener('DOMContentLoaded', () => {
         const total = C.roundMoney(consultation + treatment + xray + pharmacy + customTotal);
         if (displayTotal) displayTotal.textContent = total.toFixed(2);
         if (totalAmountInput) totalAmountInput.value = total.toFixed(2);
+
+        const advRaw = advancePaymentInput ? advancePaymentInput.value.trim() : '';
+        const isPendingMode = Boolean(paymentModeSelect && String(paymentModeSelect.value).toLowerCase().includes('pending'));
+        let advAmt = 0;
+        let balAmt = 0;
+        if (advRaw !== '' || isPendingMode) {
+            advAmt = C.roundMoney(Math.max(0, parseFloat(advRaw) || 0));
+            balAmt = C.roundMoney(Math.max(0, total - advAmt));
+        }
+        if (balanceRemainingInput) balanceRemainingInput.value = balAmt.toFixed(2);
     }
 
     if (consultationInput) consultationInput.addEventListener('input', calculateTotal);
     if (treatmentChargeInput) treatmentChargeInput.addEventListener('input', calculateTotal);
+    if (advancePaymentInput) advancePaymentInput.addEventListener('input', calculateTotal);
+    if (paymentModeSelect) paymentModeSelect.addEventListener('change', calculateTotal);
     if (treatmentNosInput) {
         treatmentNosInput.addEventListener('input', () => {
             if (treatmentNosInput.value !== '' && parseInt(treatmentNosInput.value, 10) < 1) {
@@ -405,6 +419,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (treatmentNosInput) treatmentNosInput.value = '1';
                 if (xrayInput) xrayInput.value = '';
                 if (pharmacyInput) pharmacyInput.value = '';
+                if (advancePaymentInput) advancePaymentInput.value = '';
                 if (customChargesList) customChargesList.innerHTML = '';
             } else if (type === 'consultation' && consultationInput) {
                 consultationInput.value = amt;
@@ -907,6 +922,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div class="success-chip"><strong>Invoice No:</strong> ${C.escapeHtml(invData.invoiceNo)}</div>
                 <div class="success-chip"><strong>Doctor:</strong> ${C.escapeHtml(patientData.doctorConsulted || 'Attending Doctor')}</div>
                 <div class="success-chip"><strong>Total Amount:</strong> ₹${parseFloat(patientData.totalAmount || 0).toFixed(2)} (${C.escapeHtml(patientData.paymentMode || 'Cash')})</div>
+                ${(parseFloat(patientData.advancePayment || 0) > 0 || parseFloat(patientData.balanceRemaining || 0) > 0) ? `
+                <div class="success-chip"><strong>Advance Paid:</strong> ₹${parseFloat(patientData.advancePayment || 0).toFixed(2)}</div>
+                <div class="success-chip"><strong>Balance Remaining:</strong> ₹${parseFloat(patientData.balanceRemaining || 0).toFixed(2)}</div>` : ''}
             `;
         }
         formSuccessBanner.classList.add('active');
@@ -933,6 +951,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (treatmentSelect) treatmentSelect.value = '';
         if (customTreatmentInput) customTreatmentInput.value = '';
         if (chargeOptionSelect) chargeOptionSelect.value = '';
+        if (advancePaymentInput) advancePaymentInput.value = '';
+        if (balanceRemainingInput) balanceRemainingInput.value = '0.00';
         if (registrationDateInput) registrationDateInput.value = C.localDateYmd();
         clearAlreadyRegisteredValidation();
         if (manualOpToggle) manualOpToggle.checked = false;
@@ -1069,6 +1089,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const calcTotal = C.roundMoney(data.consultationCharge + data.treatmentCharge + data.xrayCharge + data.pharmacyCharge + customTotal);
         data.totalAmount = calcTotal;
 
+        const advRawSubmit = advancePaymentInput ? advancePaymentInput.value.trim() : '';
+        const isPendingSubmit = String(data.paymentMode || '').toLowerCase().includes('pending');
+        if (advRawSubmit !== '' || isPendingSubmit) {
+            data.advancePayment = C.roundMoney(Math.max(0, parseFloat(advRawSubmit) || 0));
+            data.balanceRemaining = C.roundMoney(Math.max(0, calcTotal - data.advancePayment));
+        } else {
+            data.advancePayment = 0;
+            data.balanceRemaining = 0;
+        }
+
         let doc = C.cleanDoctor(data.doctorConsulted || '');
         if (!doc && doctorSelect && doctorSelect.value && doctorSelect.value !== 'Other') {
             doc = doctorSelect.value;
@@ -1102,6 +1132,8 @@ document.addEventListener('DOMContentLoaded', () => {
             pharmacyCharge: data.pharmacyCharge,
             customCharges: data.customCharges,
             totalAmount: data.totalAmount,
+            advancePayment: data.advancePayment,
+            balanceRemaining: data.balanceRemaining,
             paymentMode: data.paymentMode || 'Cash'
         });
 

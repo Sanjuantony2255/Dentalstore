@@ -367,16 +367,12 @@ class StorageService extends ChangeNotifier {
       for (int i = 0; i < mergedInvoices.length; i++) {
         var inv = mergedInvoices[i];
         final pMatch = _patients.where((p) {
-          final pDigits = p.phone.replaceAll(RegExp(r'\D'), '');
-          final iDigits = inv.phone.replaceAll(RegExp(r'\D'), '');
-          final p10 = pDigits.length >= 10 ? pDigits.substring(pDigits.length - 10) : pDigits;
-          final i10 = iDigits.length >= 10 ? iDigits.substring(iDigits.length - 10) : iDigits;
-          final phoneSame = p10.isNotEmpty && i10.isNotEmpty && p10 == i10;
-          final nameSame = p.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ') ==
-              inv.patientName.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-          final opSame = p.opNumber.isNotEmpty && inv.opNumber.isNotEmpty &&
-              p.opNumber.trim().toLowerCase() == inv.opNumber.trim().toLowerCase();
-          return opSame || (phoneSame && nameSame) || (inv.phone.trim().isEmpty && nameSame);
+          return ApiService.samePatientIdentity(
+            p,
+            name: inv.patientName,
+            phone: inv.phone,
+            opNumber: inv.opNumber,
+          );
         });
 
         if (pMatch.isNotEmpty) {
@@ -389,6 +385,8 @@ class StorageService extends ChangeNotifier {
           double newConsult = inv.consultationCharge;
           double newXray = inv.xrayCharge;
           double newPharm = inv.pharmacyCharge;
+          double newAdvance = inv.advancePayment;
+          double newBalance = inv.balanceRemaining;
 
           if (newOp.isEmpty && pat.opNumber.isNotEmpty) {
             newOp = pat.opNumber;
@@ -400,12 +398,15 @@ class StorageService extends ChangeNotifier {
           }
 
           final cleanId = cleanInvId(inv.id);
+          final validCleanId = cleanId.isNotEmpty && cleanId != 'sheet' && cleanId != 'inv-sheet';
           VisitRecord? matchedVisit;
-          for (final v in pat.visits) {
-            final vClean = cleanInvId(v.invoiceId);
-            if (vClean.isNotEmpty && vClean == cleanId) {
-              matchedVisit = v;
-              break;
+          if (validCleanId) {
+            for (final v in pat.visits) {
+              final vClean = cleanInvId(v.invoiceId);
+              if (vClean.isNotEmpty && vClean != 'sheet' && vClean != 'inv-sheet' && vClean == cleanId) {
+                matchedVisit = v;
+                break;
+              }
             }
           }
           if (matchedVisit == null) {
@@ -418,15 +419,7 @@ class StorageService extends ChangeNotifier {
               }
             }
           }
-          if (matchedVisit == null) {
-            for (final v in pat.visits) {
-              if ((v.amount - inv.totalAmount).abs() < 1.0) {
-                matchedVisit = v;
-                break;
-              }
-            }
-          }
-          if (matchedVisit == null && pat.visits.length == 1) {
+          if (matchedVisit == null && pat.visits.length == 1 && (pat.visits.first.amount - inv.totalAmount).abs() < 1.0) {
             matchedVisit = pat.visits.first;
           }
 
@@ -451,6 +444,14 @@ class StorageService extends ChangeNotifier {
             }
             if (newTreatmentCharge <= 0 && matchedVisit.treatmentCharge > 0) {
               newTreatmentCharge = matchedVisit.treatmentCharge;
+              updated = true;
+            }
+            if (newAdvance <= 0 && matchedVisit.advancePayment > 0) {
+              newAdvance = matchedVisit.advancePayment;
+              updated = true;
+            }
+            if (newBalance <= 0 && matchedVisit.balanceRemaining > 0) {
+              newBalance = matchedVisit.balanceRemaining;
               updated = true;
             }
             if (updatedCustoms.isEmpty && matchedVisit.customCharges.isNotEmpty) {
@@ -497,6 +498,8 @@ class StorageService extends ChangeNotifier {
               consultationCharge: newConsult,
               xrayCharge: newXray,
               pharmacyCharge: newPharm,
+              advancePayment: newAdvance,
+              balanceRemaining: newBalance,
               customCharges: updatedCustoms,
             );
           }
@@ -681,6 +684,8 @@ class StorageService extends ChangeNotifier {
           xrayCharge: invoice.xrayCharge,
           pharmacyCharge: invoice.pharmacyCharge,
           treatmentCharge: invoice.treatmentCharge,
+          advancePayment: invoice.advancePayment,
+          balanceRemaining: invoice.balanceRemaining,
           customCharges: invoice.customCharges,
         ));
       } else {
@@ -691,6 +696,8 @@ class StorageService extends ChangeNotifier {
           xrayCharge: invoice.xrayCharge > 0 ? invoice.xrayCharge : ev.xrayCharge,
           pharmacyCharge: invoice.pharmacyCharge > 0 ? invoice.pharmacyCharge : ev.pharmacyCharge,
           treatmentCharge: invoice.treatmentCharge > 0 ? invoice.treatmentCharge : ev.treatmentCharge,
+          advancePayment: invoice.advancePayment > 0 ? invoice.advancePayment : ev.advancePayment,
+          balanceRemaining: invoice.balanceRemaining > 0 ? invoice.balanceRemaining : ev.balanceRemaining,
           customCharges: invoice.customCharges.isNotEmpty ? invoice.customCharges : ev.customCharges,
           amount: invoice.totalAmount > 0 ? invoice.totalAmount : ev.amount,
         );

@@ -11,6 +11,8 @@ class VisitRecord {
   final double xrayCharge;
   final double pharmacyCharge;
   final double treatmentCharge;
+  final double advancePayment;
+  final double balanceRemaining;
   final List<CustomChargeItem> customCharges;
 
   VisitRecord({
@@ -23,6 +25,8 @@ class VisitRecord {
     this.xrayCharge = 0.0,
     this.pharmacyCharge = 0.0,
     this.treatmentCharge = 0.0,
+    this.advancePayment = 0.0,
+    this.balanceRemaining = 0.0,
     List<CustomChargeItem>? customCharges,
   }) : customCharges = customCharges ?? [];
 
@@ -36,6 +40,8 @@ class VisitRecord {
     double? xrayCharge,
     double? pharmacyCharge,
     double? treatmentCharge,
+    double? advancePayment,
+    double? balanceRemaining,
     List<CustomChargeItem>? customCharges,
   }) => VisitRecord(
     date: date ?? this.date,
@@ -47,6 +53,8 @@ class VisitRecord {
     xrayCharge: xrayCharge ?? this.xrayCharge,
     pharmacyCharge: pharmacyCharge ?? this.pharmacyCharge,
     treatmentCharge: treatmentCharge ?? this.treatmentCharge,
+    advancePayment: advancePayment ?? this.advancePayment,
+    balanceRemaining: balanceRemaining ?? this.balanceRemaining,
     customCharges: customCharges ?? this.customCharges,
   );
 
@@ -60,6 +68,8 @@ class VisitRecord {
     'xrayCharge': xrayCharge,
     'pharmacyCharge': pharmacyCharge,
     'treatmentCharge': treatmentCharge,
+    'advancePayment': advancePayment,
+    'balanceRemaining': balanceRemaining,
     'customCharges': customCharges.map((c) => c.toJson()).toList(),
   };
 
@@ -83,6 +93,8 @@ class VisitRecord {
       xrayCharge: (json['xrayCharge'] as num?)?.toDouble() ?? double.tryParse(json['xrayCharge']?.toString() ?? '') ?? 0.0,
       pharmacyCharge: (json['pharmacyCharge'] as num?)?.toDouble() ?? double.tryParse(json['pharmacyCharge']?.toString() ?? '') ?? 0.0,
       treatmentCharge: (json['treatmentCharge'] as num?)?.toDouble() ?? double.tryParse(json['treatmentCharge']?.toString() ?? '') ?? 0.0,
+      advancePayment: (json['advancePayment'] as num?)?.toDouble() ?? double.tryParse(json['advancePayment']?.toString() ?? '') ?? 0.0,
+      balanceRemaining: (json['balanceRemaining'] as num?)?.toDouble() ?? double.tryParse(json['balanceRemaining']?.toString() ?? '') ?? 0.0,
       customCharges: customs,
     );
   }

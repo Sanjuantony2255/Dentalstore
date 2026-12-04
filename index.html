@@ -553,6 +553,14 @@
                     </div>
 
                     <div class="input-grid" style="margin-top: 1.2rem;">
+                        <div class="input-group">
+                            <input type="number" id="advancePayment" name="advancePayment" min="0" step="any" placeholder=" ">
+                            <label for="advancePayment">Advance Payment (₹) — Optional</label>
+                        </div>
+                        <div class="input-group">
+                            <input type="number" id="balanceRemaining" name="balanceRemaining" min="0" step="any" value="0.00" readonly style="background: #f1f5f9; font-weight: 700; color: #0f766e; cursor: default;">
+                            <label for="balanceRemaining" class="active-label">Balance Remaining (₹)</label>
+                        </div>
                         <div class="input-group full-width">
                             <div class="total-summary-banner">
                                 <span class="total-label">Total Amount Due</span>
@@ -640,6 +648,14 @@
                             <tr class="ref-inv-net-row">
                                 <td colspan="4" class="ref-inv-net-label">Net Amount Rs:</td>
                                 <td class="ref-inv-net-val" id="invModalTotal">0.00</td>
+                            </tr>
+                            <tr class="ref-inv-net-row ref-inv-advance-row" id="invModalAdvanceRow" style="display: none;">
+                                <td colspan="4" class="ref-inv-net-label">Advance Paid Rs:</td>
+                                <td class="ref-inv-net-val" id="invModalAdvance">0.00</td>
+                            </tr>
+                            <tr class="ref-inv-net-row ref-inv-balance-row" id="invModalBalanceRow" style="display: none;">
+                                <td colspan="4" class="ref-inv-net-label">Balance Remaining Rs:</td>
+                                <td class="ref-inv-net-val" id="invModalBalance">0.00</td>
                             </tr>
                         </tfoot>
                     </table>

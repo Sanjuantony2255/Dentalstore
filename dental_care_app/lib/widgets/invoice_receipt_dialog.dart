@@ -324,6 +324,15 @@ class InvoiceReceiptDialog extends StatelessWidget {
                     <td colspan="4" style="text-align: right; border-right: 1px solid #000;">Net Amount Rs:</td>
                     <td style="text-align: right;">${inv.totalAmount.toStringAsFixed(2)}</td>
                 </tr>
+                ${(inv.advancePayment > 0 || inv.balanceRemaining > 0) ? '''
+                <tr class="total-row">
+                    <td colspan="4" style="text-align: right; border-right: 1px solid #000;">Advance Paid Rs:</td>
+                    <td style="text-align: right;">${inv.advancePayment.toStringAsFixed(2)}</td>
+                </tr>
+                <tr class="total-row">
+                    <td colspan="4" style="text-align: right; border-right: 1px solid #000;">Balance Remaining Rs:</td>
+                    <td style="text-align: right;">${inv.balanceRemaining.toStringAsFixed(2)}</td>
+                </tr>''' : ''}
             </tbody>
         </table>
 
@@ -605,6 +614,74 @@ class InvoiceReceiptDialog extends StatelessWidget {
                   ],
                 ),
               ),
+              if (inv.advancePayment > 0 || inv.balanceRemaining > 0) ...[
+                pw.Container(
+                  decoration: const pw.BoxDecoration(
+                    border: pw.Border(
+                      left: pw.BorderSide(color: PdfColors.black, width: 1),
+                      right: pw.BorderSide(color: PdfColors.black, width: 1),
+                      bottom: pw.BorderSide(color: PdfColors.black, width: 1),
+                    ),
+                  ),
+                  child: pw.Row(
+                    children: [
+                      pw.Expanded(
+                        child: pw.Padding(
+                          padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 10),
+                          child: pw.Align(
+                            alignment: pw.Alignment.centerRight,
+                            child: pw.Text('Advance Paid Rs:', style: const pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                          ),
+                        ),
+                      ),
+                      pw.Container(
+                        width: 76,
+                        padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 6),
+                        decoration: const pw.BoxDecoration(
+                          border: pw.Border(left: pw.BorderSide(color: PdfColors.black, width: 1)),
+                        ),
+                        child: pw.Align(
+                          alignment: pw.Alignment.centerRight,
+                          child: pw.Text(inv.advancePayment.toStringAsFixed(2), style: const pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                pw.Container(
+                  decoration: const pw.BoxDecoration(
+                    border: pw.Border(
+                      left: pw.BorderSide(color: PdfColors.black, width: 1),
+                      right: pw.BorderSide(color: PdfColors.black, width: 1),
+                      bottom: pw.BorderSide(color: PdfColors.black, width: 1),
+                    ),
+                  ),
+                  child: pw.Row(
+                    children: [
+                      pw.Expanded(
+                        child: pw.Padding(
+                          padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 10),
+                          child: pw.Align(
+                            alignment: pw.Alignment.centerRight,
+                            child: pw.Text('Balance Remaining Rs:', style: const pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                          ),
+                        ),
+                      ),
+                      pw.Container(
+                        width: 76,
+                        padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 6),
+                        decoration: const pw.BoxDecoration(
+                          border: pw.Border(left: pw.BorderSide(color: PdfColors.black, width: 1)),
+                        ),
+                        child: pw.Align(
+                          alignment: pw.Alignment.centerRight,
+                          child: pw.Text(inv.balanceRemaining.toStringAsFixed(2), style: const pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
 
               pw.SizedBox(height: 35),
 
@@ -778,7 +855,7 @@ ${inv.phone.isNotEmpty ? '*Phone:* ${inv.phone}\n' : ''}${inv.doctorConsulted.is
 ${breakdownList.join('\n')}
 ────────────────────────
 *Net Amount Rs:* ${inv.totalAmount.toStringAsFixed(2)}
-*Payment Mode:* ${inv.paymentMode}
+${(inv.advancePayment > 0 || inv.balanceRemaining > 0) ? '*Advance Paid Rs:* ${inv.advancePayment.toStringAsFixed(2)}\n*Balance Remaining Rs:* ${inv.balanceRemaining.toStringAsFixed(2)}\n' : ''}*Payment Mode:* ${inv.paymentMode}
 ━━━━━━━━━━━━━━━━━━━━━━━━
 * Valid for all official and claim purposes.
 ''';
@@ -1013,6 +1090,54 @@ ${breakdownList.join('\n')}
                         ],
                       ),
                     ),
+                    if (invoice.advancePayment > 0 || invoice.balanceRemaining > 0) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: const BoxDecoration(
+                          border: Border(top: BorderSide(color: Colors.black, width: 1)),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Advance Paid Rs:',
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.black),
+                            ),
+                            Text(
+                              invoice.advancePayment.toStringAsFixed(2),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.black,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: const BoxDecoration(
+                          border: Border(top: BorderSide(color: Colors.black, width: 1)),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Balance Remaining Rs:',
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.black),
+                            ),
+                            Text(
+                              invoice.balanceRemaining.toStringAsFixed(2),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.black,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

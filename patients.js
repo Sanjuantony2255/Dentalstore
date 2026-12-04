@@ -196,7 +196,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div style="font-size:0.8rem; color:#64748b; margin-bottom:0.5rem;">
                         Date: ${C.escapeHtml(C.formatDisplayDate(inv.date || inv.timestamp))} • ${C.escapeHtml(inv.doctorConsulted || 'Doctor')}
                     </div>
-                    ${inv.treatment ? `<div style="font-size:0.8rem; color:#0f766e; font-weight:600; margin-bottom:0.6rem;">Treatment: ${C.escapeHtml(inv.treatment)}</div>` : ''}
+                    ${inv.treatment ? `<div style="font-size:0.8rem; color:#0f766e; font-weight:600; margin-bottom:0.4rem;">Treatment: ${C.escapeHtml(inv.treatment)}</div>` : ''}
+                    ${(C.parseNum(inv.advancePayment) > 0 || C.parseNum(inv.balanceRemaining) > 0) ? `<div style="font-size:0.76rem; color:#b45309; font-weight:700; margin-bottom:0.5rem;">Advance: ₹${C.parseNum(inv.advancePayment).toFixed(2)} • Balance: ₹${C.parseNum(inv.balanceRemaining).toFixed(2)}</div>` : ''}
                     <div style="display:flex; gap:0.5rem;">
                         <button type="button" class="mini-btn btn-sel-show" data-idx="${idx}" style="flex:1; background:#0d9488; color:white; border:none; padding:6px 10px; border-radius:7px; font-weight:700; cursor:pointer;">🧾 Show Invoice</button>
                         <button type="button" class="mini-btn btn-sel-dl" data-idx="${idx}" style="background:#ffffff; color:#334155; border:1px solid #cbd5e1; padding:6px 12px; border-radius:7px; font-weight:700; cursor:pointer;">📥 Download</button>
@@ -448,7 +449,6 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="patients-grid">
                 ${filtered.map((patient, idx) => {
                     const initials = getInitials(patient.fullName);
-                    const totalBilled = C.parseNum(patient.totalBilled);
                     const visitsCount = patient.visitsCount || (patient.visits ? patient.visits.length : 1);
                     const doctor = C.cleanDoctor(patient.doctorConsulted);
                     const invCount = (patient.invoices && patient.invoices.length) || 0;
@@ -472,7 +472,6 @@ document.addEventListener('DOMContentLoaded', () => {
                                 <div><strong>Doctor:</strong> ${C.escapeHtml(doctor || 'Attending Doctor')}</div>
                                 <div><strong>Visits:</strong> <span class="badge-visits">${visitsCount} visit${visitsCount > 1 ? 's' : ''}</span></div>
                                 ${patient.dob ? `<div><strong>DOB:</strong> ${C.escapeHtml(C.formatDisplayDate(patient.dob))}</div>` : ''}
-                                <div><strong>Billing:</strong> <span class="badge-billed">₹${totalBilled.toFixed(2)}</span></div>
                             </div>
 
                             ${patient.medicalHistory ? `
@@ -517,8 +516,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     openDirectInvoiceModal(invs[0], p);
                 } else if (invs.length > 1) {
                     openInvoiceSelectorModal(p, invs);
-                } else if (p.visits && p.visits.length > 0) {
+                } else if (p.visits && p.visits.length === 1) {
                     openDirectInvoiceModal(p.visits[0], p);
+                } else if (p.visits && p.visits.length > 1) {
+                    const visitInvs = p.visits.map(v => C.normalizeInvoiceRecord(v, p)).filter(Boolean);
+                    openInvoiceSelectorModal(p, visitInvs);
                 } else {
                     openPatientModal(p);
                 }
@@ -565,6 +567,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                         <span style="font-size: 0.78rem; color: #64748b;">• ${C.escapeHtml(C.formatDisplayDate(inv.date || inv.timestamp))}</span>
                                     </div>
                                     ${inv.treatment ? `<div style="font-size: 0.8rem; color: #0f766e; font-weight: 600; margin-top: 2px;">${C.escapeHtml(inv.treatment)}</div>` : ''}
+                                    ${(C.parseNum(inv.advancePayment) > 0 || C.parseNum(inv.balanceRemaining) > 0) ? `<div style="font-size: 0.76rem; color: #b45309; font-weight: 700; margin-top: 2px;">Adv: ₹${C.parseNum(inv.advancePayment).toFixed(2)} • Bal: ₹${C.parseNum(inv.balanceRemaining).toFixed(2)}</div>` : ''}
                                 </div>
                                 <div style="display: flex; align-items: center; gap: 0.45rem;">
                                     <strong style="color: #0f766e; font-size: 0.95rem;">₹${invTot.toFixed(2)}</strong>
@@ -665,7 +668,16 @@ document.addEventListener('DOMContentLoaded', () => {
                     const v = visits[vIdx];
                     if (!v) return;
                     const vKey = C.cleanInvKey(v.invoiceNo);
-                    const matchInv = vKey ? invoices.find(inv => C.cleanInvKey(inv.invoiceNo) === vKey) : null;
+                    const validKey = vKey && vKey !== 'sheet' && vKey !== 'inv-sheet';
+                    let matchInv = validKey ? invoices.find(inv => C.cleanInvKey(inv.invoiceNo) === vKey) : null;
+                    if (!matchInv) {
+                        const vDate = C.normalizeYmd(v.date || v.timestamp);
+                        const vTot = C.parseNum(v.totalAmount);
+                        matchInv = invoices.find(inv =>
+                            (!vDate || C.normalizeYmd(inv.date || inv.timestamp) === vDate) &&
+                            Math.abs(C.parseNum(inv.totalAmount) - vTot) < 1.0
+                        );
+                    }
                     openDirectInvoiceModal(matchInv || v, patient);
                 });
             });

@@ -66,6 +66,11 @@ class _PatientsScreenState extends State<PatientsScreen> {
     );
   }
 
+  bool _isPlaceholderInvId(String id) {
+    final c = InvoiceReceiptDialog.cleanBillNo(id).toLowerCase();
+    return c.isEmpty || c == 'sheet' || c == 'inv-sheet';
+  }
+
   Invoice _enrichInvoiceWithPatient(Invoice inv, Patient p) {
     String op = inv.opNumber.isNotEmpty ? inv.opNumber : p.opNumber;
     String addr = inv.address.isNotEmpty ? inv.address : p.address;
@@ -77,16 +82,21 @@ class _PatientsScreenState extends State<PatientsScreen> {
     double consult = inv.consultationCharge;
     double xray = inv.xrayCharge;
     double pharm = inv.pharmacyCharge;
+    double advPay = inv.advancePayment;
+    double balRem = inv.balanceRemaining;
     List<CustomChargeItem> customs = List.from(inv.customCharges);
 
-    // 1. Try matching with patient visits by invoice ID
+    // 1. Try matching with patient visits by non-placeholder invoice ID
     final cleanInvId = InvoiceReceiptDialog.cleanBillNo(inv.id).toLowerCase();
     VisitRecord? matchedVisit;
-    for (final v in p.visits) {
-      final cId = InvoiceReceiptDialog.cleanBillNo(v.invoiceId).toLowerCase();
-      if (cId.isNotEmpty && cleanInvId.isNotEmpty && cId == cleanInvId) {
-        matchedVisit = v;
-        break;
+    if (!_isPlaceholderInvId(inv.id)) {
+      for (final v in p.visits) {
+        if (_isPlaceholderInvId(v.invoiceId)) continue;
+        final cId = InvoiceReceiptDialog.cleanBillNo(v.invoiceId).toLowerCase();
+        if (cId == cleanInvId) {
+          matchedVisit = v;
+          break;
+        }
       }
     }
     // Match by date AND amount if not matched by ID yet (handles same-day revisits accurately)
@@ -100,16 +110,7 @@ class _PatientsScreenState extends State<PatientsScreen> {
         }
       }
     }
-    // Fallback match by amount
-    if (matchedVisit == null) {
-      for (final v in p.visits) {
-        if ((v.amount - inv.totalAmount).abs() < 1.0) {
-          matchedVisit = v;
-          break;
-        }
-      }
-    }
-    if (matchedVisit == null && p.visits.length == 1) {
+    if (matchedVisit == null && p.visits.length == 1 && (p.visits.first.amount - inv.totalAmount).abs() < 1.0) {
       matchedVisit = p.visits.first;
     }
 
@@ -129,17 +130,19 @@ class _PatientsScreenState extends State<PatientsScreen> {
       if (tCharge <= 0 && matchedVisit.treatmentCharge > 0) {
         tCharge = matchedVisit.treatmentCharge;
       }
+      if (advPay <= 0 && matchedVisit.advancePayment > 0) {
+        advPay = matchedVisit.advancePayment;
+      }
+      if (balRem <= 0 && matchedVisit.balanceRemaining > 0) {
+        balRem = matchedVisit.balanceRemaining;
+      }
       if (customs.isEmpty && matchedVisit.customCharges.isNotEmpty) {
         customs = List.from(matchedVisit.customCharges);
       }
     }
 
-    if (treatment.isEmpty) {
-      if (p.diseaseHistory.isNotEmpty) {
-        treatment = p.diseaseHistory;
-      } else if (inv.notes.isNotEmpty) {
-        treatment = inv.notes;
-      }
+    if (treatment.isEmpty && inv.notes.isNotEmpty) {
+      treatment = inv.notes;
     }
 
     final customSum = customs.fold<double>(0.0, (s, c) => s + c.amount);
@@ -173,72 +176,91 @@ class _PatientsScreenState extends State<PatientsScreen> {
       consultationCharge: consult,
       xrayCharge: xray,
       pharmacyCharge: pharm,
+      advancePayment: advPay,
+      balanceRemaining: balRem,
       customCharges: customs,
     );
   }
 
   List<Invoice> _getInvoicesForPatient(Patient p) {
-    final pDigits = p.phone.replaceAll(RegExp(r'\D'), '');
-    final pName = p.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-    final pOp = p.opNumber.trim().toLowerCase();
     final visitInvoiceIds = p.visits
+        .where((v) => !_isPlaceholderInvId(v.invoiceId))
         .map((v) => InvoiceReceiptDialog.cleanBillNo(v.invoiceId).toLowerCase())
-        .where((id) => id.isNotEmpty && id != 'inv-sheet')
         .toSet();
+    final pOpKey = ApiService.normalizeOpKey(p.opNumber);
 
-    final list = widget.storage.invoices.where((inv) {
-      final cleanInvId = InvoiceReceiptDialog.cleanBillNo(inv.id).toLowerCase();
-      final idMatch = visitInvoiceIds.contains(cleanInvId);
-      final invDigits = inv.phone.replaceAll(RegExp(r'\D'), '');
-      final phoneMatch = p.phone.isNotEmpty && (inv.phone == p.phone || (pDigits.length >= 8 && invDigits.contains(pDigits)) || (invDigits.length >= 8 && pDigits.contains(invDigits)));
-      final invName = inv.patientName.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-      final nameMatch = pName.isNotEmpty && invName == pName;
-      final opMatch = pOp.isNotEmpty && inv.opNumber.trim().toLowerCase() == pOp;
-      final missingPhone = p.phone.trim().isEmpty || inv.phone.trim().isEmpty;
-      return idMatch || opMatch || (phoneMatch && nameMatch) || (missingPhone && nameMatch);
-    }).map((inv) => _enrichInvoiceWithPatient(inv, p)).toList();
+    final list = <Invoice>[];
+    final seenIds = <String>{};
+
+    for (final rawInv in widget.storage.invoices) {
+      final invOpKey = ApiService.normalizeOpKey(rawInv.opNumber);
+      if (pOpKey.length >= 2 && invOpKey.length >= 2 && pOpKey != invOpKey) {
+        continue;
+      }
+      final cleanInvId = InvoiceReceiptDialog.cleanBillNo(rawInv.id).toLowerCase();
+      final idMatch = !_isPlaceholderInvId(rawInv.id) && visitInvoiceIds.contains(cleanInvId);
+      final identityMatch = ApiService.samePatientIdentity(
+        p,
+        name: rawInv.patientName,
+        phone: rawInv.phone,
+        opNumber: rawInv.opNumber,
+      );
+      if (idMatch || identityMatch) {
+        if (!_isPlaceholderInvId(rawInv.id)) {
+          if (seenIds.contains(cleanInvId)) continue;
+          seenIds.add(cleanInvId);
+        }
+        list.add(_enrichInvoiceWithPatient(rawInv, p));
+      }
+    }
 
     // Ensure every visit (registration and revisit) with billing is always represented in the invoice list
-    for (final v in p.visits) {
+    for (int vIdx = 0; vIdx < p.visits.length; vIdx++) {
+      final v = p.visits[vIdx];
+      final validVId = !_isPlaceholderInvId(v.invoiceId);
       final cleanVId = InvoiceReceiptDialog.cleanBillNo(v.invoiceId).toLowerCase();
       final alreadyInList = list.any((inv) {
         final cInv = InvoiceReceiptDialog.cleanBillNo(inv.id).toLowerCase();
-        if (cleanVId.isNotEmpty && cleanVId != 'inv-sheet' && cInv.isNotEmpty) {
+        if (validVId && !_isPlaceholderInvId(inv.id)) {
           return cInv == cleanVId;
         }
         final dateSame = v.date.isNotEmpty && (inv.date == v.date || inv.date.contains(v.date) || v.date.contains(inv.date));
         final amtSame = (inv.totalAmount - v.amount).abs() < 1.0;
         return dateSame && amtSame;
       });
-      if (!alreadyInList && (v.amount > 0 || (v.invoiceId.isNotEmpty && v.invoiceId != 'INV-SHEET'))) {
-        final synInv = _findOrCreateInvoiceForVisit(p, v);
+      if (!alreadyInList && (v.amount > 0 || validVId)) {
+        final synInv = _findOrCreateInvoiceForVisit(p, v, fallbackIndex: vIdx + 1);
         list.add(synInv);
       }
     }
 
-    // Sort descending by ID so latest invoice is first
-    list.sort((a, b) => b.id.compareTo(a.id));
+    // Sort descending by date first, then ID so latest invoice is always first
+    list.sort((a, b) {
+      final dCmp = b.date.compareTo(a.date);
+      if (dCmp != 0) return dCmp;
+      return b.id.compareTo(a.id);
+    });
     return list;
   }
 
-  Invoice _findOrCreateInvoiceForVisit(Patient p, VisitRecord v) {
-    final cleanVId = InvoiceReceiptDialog.cleanBillNo(v.invoiceId).toLowerCase();
-    if (cleanVId.isNotEmpty && cleanVId != 'inv-sheet') {
+  Invoice _findOrCreateInvoiceForVisit(Patient p, VisitRecord v, {int fallbackIndex = 1}) {
+    if (!_isPlaceholderInvId(v.invoiceId)) {
+      final cleanVId = InvoiceReceiptDialog.cleanBillNo(v.invoiceId).toLowerCase();
       final found = widget.storage.invoices.where((i) {
+        if (_isPlaceholderInvId(i.id)) return false;
         final cleanIId = InvoiceReceiptDialog.cleanBillNo(i.id).toLowerCase();
-        return (cleanIId.isNotEmpty && cleanIId == cleanVId) || i.id == v.invoiceId || i.id.toLowerCase() == v.invoiceId.toLowerCase();
+        return cleanIId == cleanVId || i.id.toLowerCase() == v.invoiceId.toLowerCase();
       });
       if (found.isNotEmpty) return _enrichInvoiceWithPatient(found.first, p);
     }
 
-    final pName = p.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-    final pDigits = p.phone.replaceAll(RegExp(r'\D'), '');
     final match = widget.storage.invoices.where((i) {
-      final iName = i.patientName.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-      final iDigits = i.phone.replaceAll(RegExp(r'\D'), '');
-      final nameOrPhone = (pName.isNotEmpty && iName == pName) || (pDigits.length >= 8 && iDigits.contains(pDigits));
+      if (!ApiService.samePatientIdentity(p, name: i.patientName, phone: i.phone, opNumber: i.opNumber)) {
+        return false;
+      }
       final dateMatch = v.date.isNotEmpty && (i.date == v.date || i.date.contains(v.date) || v.date.contains(i.date));
-      return nameOrPhone && dateMatch;
+      final amtMatch = (i.totalAmount - v.amount).abs() < 1.0;
+      return dateMatch && amtMatch;
     });
     if (match.isNotEmpty) return _enrichInvoiceWithPatient(match.first, p);
 
@@ -252,9 +274,9 @@ class _PatientsScreenState extends State<PatientsScreen> {
     final tCharge = other >= v.amount ? 0.0 : (v.amount - other);
 
     return Invoice(
-      id: v.invoiceId.isNotEmpty && v.invoiceId != 'INV-SHEET'
+      id: !_isPlaceholderInvId(v.invoiceId)
           ? v.invoiceId
-          : 'INV-${v.date.replaceAll('/', '').replaceAll('-', '')}-${(p.name.hashCode.abs() % 900) + 100}',
+          : 'INV-${v.date.replaceAll('/', '').replaceAll('-', '')}-${((p.name.hashCode.abs() + fallbackIndex) % 900) + 100}',
       patientName: p.name,
       phone: p.phone,
       doctor: v.doctor.isNotEmpty ? v.doctor : p.doctor,
@@ -268,6 +290,8 @@ class _PatientsScreenState extends State<PatientsScreen> {
       pharmacyCharge: vPharm,
       customCharges: vCustoms,
       totalAmount: v.amount,
+      advancePayment: v.advancePayment,
+      balanceRemaining: v.balanceRemaining,
       paymentMode: 'Cash',
       notes: v.notes,
       address: p.address,
@@ -436,6 +460,13 @@ class _PatientsScreenState extends State<PatientsScreen> {
                             Text(
                               'Extra: ${inv.customCharges.map((c) => "${c.title}: ₹${c.amount.toStringAsFixed(0)}").join(", ")}',
                               style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                            ),
+                          ],
+                          if (inv.advancePayment > 0 || inv.balanceRemaining > 0) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              'Advance: ${currency.format(inv.advancePayment)} • Balance: ${currency.format(inv.balanceRemaining)}',
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFFB45309)),
                             ),
                           ],
                           const SizedBox(height: 10),
@@ -829,6 +860,13 @@ class _PatientsScreenState extends State<PatientsScreen> {
                               Text(
                                 inv.notes,
                                 style: const TextStyle(fontSize: 12, color: Color(0xFF334155)),
+                              ),
+                            ],
+                            if (inv.advancePayment > 0 || inv.balanceRemaining > 0) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                'Advance: ${currency.format(inv.advancePayment)} • Balance: ${currency.format(inv.balanceRemaining)}',
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFFB45309)),
                               ),
                             ],
                             const SizedBox(height: 8),
@@ -1368,7 +1406,6 @@ class _PatientsScreenState extends State<PatientsScreen> {
                           separatorBuilder: (_, __) => const SizedBox(height: 12),
                           itemBuilder: (context, index) {
                           final p = filtered[index];
-                          final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
 
                           return Card(
                             child: InkWell(
@@ -1440,11 +1477,6 @@ class _PatientsScreenState extends State<PatientsScreen> {
                                                       style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
                                                     ),
                                                   ),
-                                                  const SizedBox(width: 8),
-                                                  Text(
-                                                    'Billed: ${currency.format(p.totalBilled)}',
-                                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.primaryTeal),
-                                                  ),
                                                 ],
                                               ),
                                             ],
@@ -1471,8 +1503,15 @@ class _PatientsScreenState extends State<PatientsScreen> {
                                                     _openInvoice(patientInvoices.first);
                                                   } else if (patientInvoices.length > 1) {
                                                     _showInvoiceSelectorSheet(p, patientInvoices);
-                                                  } else if (p.visits.isNotEmpty) {
+                                                  } else if (p.visits.length == 1) {
                                                     _openInvoice(_findOrCreateInvoiceForVisit(p, p.visits.first));
+                                                  } else if (p.visits.length > 1) {
+                                                    final visitInvs = p.visits.asMap().entries.map((e) => _findOrCreateInvoiceForVisit(p, e.value, fallbackIndex: e.key + 1)).toList();
+                                                    visitInvs.sort((a, b) {
+                                                      final dCmp = b.date.compareTo(a.date);
+                                                      return dCmp != 0 ? dCmp : b.id.compareTo(a.id);
+                                                    });
+                                                    _showInvoiceSelectorSheet(p, visitInvs);
                                                   } else {
                                                     _showPatientDetailsModal(p);
                                                   }

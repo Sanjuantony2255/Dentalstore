@@ -9,6 +9,7 @@ import 'package:dental_care_app/services/api_service.dart';
 import 'package:dental_care_app/constants/treatments.dart';
 import 'package:dental_care_app/widgets/invoice_receipt_dialog.dart';
 import 'package:dental_care_app/screens/registration_screen.dart';
+import 'package:dental_care_app/screens/patients_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -608,6 +609,144 @@ void main() {
         ),
       );
       expect(opFieldUnlockedAgain.readOnly, false);
+    });
+
+    test('Invoice model serializes advancePayment and balanceRemaining and renders in HTML/PDF', () async {
+      final inv = Invoice(
+        id: 'INV-ADV-01',
+        patientName: 'Ananya S',
+        phone: '9847005566',
+        doctor: 'Dr. Jeswin Jose BDS',
+        date: '2026-12-04',
+        treatment: 'RCT',
+        treatmentCharge: 2500.0,
+        consultationCharge: 500.0,
+        totalAmount: 3000.0,
+        advancePayment: 1200.0,
+        balanceRemaining: 1800.0,
+        paymentMode: 'UPI / Online',
+      );
+      final roundTrip = Invoice.fromJson(inv.toJson());
+      expect(roundTrip.advancePayment, 1200.0);
+      expect(roundTrip.balanceRemaining, 1800.0);
+
+      final html = InvoiceReceiptDialog.generatePrintableHtml(roundTrip);
+      expect(html.contains('Advance Paid Rs:'), true);
+      expect(html.contains('1200.00'), true);
+      expect(html.contains('Balance Remaining Rs:'), true);
+      expect(html.contains('1800.00'), true);
+
+      final pdfBytes = await InvoiceReceiptDialog.generateInvoicePdfBytes(roundTrip);
+      expect(pdfBytes.isNotEmpty, true);
+    });
+
+    testWidgets('RegistrationScreen calculates Balance Remaining from Advance Payment in Registration and Revisit modes', (WidgetTester tester) async {
+      final storage = StorageService();
+      await tester.pumpWidget(MaterialApp(
+        home: RegistrationScreen(storage: storage),
+      ));
+      await tester.pump();
+
+      await tester.enterText(find.widgetWithText(TextFormField, '🩺 Consultation Charge (₹)'), '500');
+      await tester.enterText(find.widgetWithText(TextFormField, '🦷 Treatment / Procedure Charge (₹)'), '2000');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Advance Payment (₹)'), '1000');
+      await tester.pump();
+
+      expect(find.textContaining('1,500.00'), findsWidgets);
+
+      // Switch to Revisit mode and confirm Advance Payment & Balance Remaining remain available
+      final revisitTab = find.text('🔄 Revisit Consultation');
+      await tester.ensureVisible(revisitTab);
+      await tester.tap(revisitTab);
+      await tester.pump();
+      expect(find.widgetWithText(TextFormField, 'Advance Payment (₹)'), findsOneWidget);
+      expect(find.text('Balance Remaining'), findsOneWidget);
+    });
+
+    testWidgets('PatientsScreen hides billed amount on patient card and shows correct invoice per patient', (WidgetTester tester) async {
+      final storage = StorageService();
+      await tester.runAsync(() async {
+        await storage.clearAllDataLocally();
+        await storage.savePatient(Patient(
+          id: 'PAT-OP-A',
+          opNumber: 'OP-A',
+          name: 'Kiran Raj',
+          phone: '9847000011',
+          gender: 'Male',
+          doctor: 'Dr. Jeswin Jose BDS',
+          registrationDate: '2026-12-03',
+          totalVisits: 1,
+          totalBilled: 1500.0,
+          visits: [
+            VisitRecord(
+              date: '2026-12-03',
+              doctor: 'Dr. Jeswin Jose BDS',
+              notes: 'SCALING',
+              invoiceId: 'INV-20261203-1111',
+              amount: 1500.0,
+            ),
+          ],
+        ));
+        await storage.savePatient(Patient(
+          id: 'PAT-OP-B',
+          opNumber: 'OP-B',
+          name: 'Meera Raj',
+          phone: '9847000011',
+          gender: 'Female',
+          doctor: 'Dr. Jeswin Jose BDS',
+          registrationDate: '2026-12-04',
+          totalVisits: 1,
+          totalBilled: 350.0,
+          visits: [
+            VisitRecord(
+              date: '2026-12-04',
+              doctor: 'Dr. Jeswin Jose BDS',
+              notes: 'CONSULTATION',
+              invoiceId: 'INV-20261204-2222',
+              amount: 350.0,
+            ),
+          ],
+        ));
+        await storage.saveInvoice(Invoice(
+          id: 'INV-20261203-1111',
+          patientName: 'Kiran Raj',
+          phone: '9847000011',
+          opNumber: 'OP-A',
+          doctor: 'Dr. Jeswin Jose BDS',
+          date: '2026-12-03',
+          treatment: 'SCALING',
+          treatmentCharge: 1500.0,
+          totalAmount: 1500.0,
+          paymentMode: 'Cash',
+        ));
+        await storage.saveInvoice(Invoice(
+          id: 'INV-20261204-2222',
+          patientName: 'Meera Raj',
+          phone: '9847000011',
+          opNumber: 'OP-B',
+          doctor: 'Dr. Jeswin Jose BDS',
+          date: '2026-12-04',
+          consultationCharge: 350.0,
+          totalAmount: 350.0,
+          paymentMode: 'Cash',
+        ));
+      });
+
+      await tester.pumpWidget(MaterialApp(
+        home: PatientsScreen(storage: storage),
+      ));
+      await tester.pump();
+
+      // Patient card must NOT show "Billed:" amount
+      expect(find.textContaining('Billed:'), findsNothing);
+      // Both patients should show single "Show Invoice" button (not cross-linked)
+      expect(find.text('Show Invoice'), findsNWidgets(2));
+
+      // Tapping Show Invoice on Meera Raj (first in list) opens INV-20261204-2222 with 350.00
+      await tester.tap(find.text('Show Invoice').first);
+      await tester.pumpAndSettle();
+      expect(find.text('20261204-2222'), findsOneWidget);
+      expect(find.text('350.00'), findsWidgets);
     });
   });
 }

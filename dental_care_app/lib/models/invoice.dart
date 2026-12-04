@@ -39,6 +39,8 @@ class Invoice {
   final double treatmentRate;
   final List<CustomChargeItem> customCharges;
   final double totalAmount;
+  final double advancePayment;
+  final double balanceRemaining;
   final String paymentMode; // 'Cash', 'UPI / Online', 'Card', 'Pending'
   final String notes;
 
@@ -61,6 +63,8 @@ class Invoice {
     this.treatmentRate = 0.0,
     List<CustomChargeItem>? customCharges,
     required this.totalAmount,
+    this.advancePayment = 0.0,
+    this.balanceRemaining = 0.0,
     required this.paymentMode,
     this.notes = '',
   }) : customCharges = customCharges ?? [];
@@ -82,6 +86,8 @@ class Invoice {
     double? treatmentRate,
     List<CustomChargeItem>? customCharges,
     double? totalAmount,
+    double? advancePayment,
+    double? balanceRemaining,
     String? paymentMode,
     String? notes,
   }) {
@@ -102,6 +108,8 @@ class Invoice {
       treatmentRate: treatmentRate ?? this.treatmentRate,
       customCharges: customCharges ?? List.from(this.customCharges),
       totalAmount: totalAmount ?? this.totalAmount,
+      advancePayment: advancePayment ?? this.advancePayment,
+      balanceRemaining: balanceRemaining ?? this.balanceRemaining,
       paymentMode: paymentMode ?? this.paymentMode,
       notes: notes ?? this.notes,
     );
@@ -125,6 +133,8 @@ class Invoice {
       treatmentRate: treatmentRate > 0 ? treatmentRate : other.treatmentRate,
       customCharges: customCharges.isNotEmpty ? customCharges : other.customCharges,
       totalAmount: totalAmount > 0 ? totalAmount : other.totalAmount,
+      advancePayment: advancePayment > 0 ? advancePayment : other.advancePayment,
+      balanceRemaining: balanceRemaining > 0 ? balanceRemaining : other.balanceRemaining,
       paymentMode: (paymentMode.isNotEmpty && paymentMode != 'Cash') ? paymentMode : (other.paymentMode.isNotEmpty ? other.paymentMode : 'Cash'),
       notes: notes.isNotEmpty ? notes : other.notes,
     );
@@ -147,6 +157,8 @@ class Invoice {
     'treatmentRate': treatmentRate > 0 ? treatmentRate : treatmentCharge,
     'customCharges': customCharges.map((c) => c.toJson()).toList(),
     'totalAmount': totalAmount,
+    'advancePayment': advancePayment,
+    'balanceRemaining': balanceRemaining,
     'paymentMode': paymentMode,
     'notes': notes,
   };
@@ -200,6 +212,12 @@ class Invoice {
     final pharmacyCharge = parseNum(json['pharmacyCharge'] ?? json['pharmacy']);
     final treatment = (json['treatment'] ?? json['procedure'] ?? json['diseaseHistory'] ?? json['notes'] ?? '').toString();
     final totalAmount = parseNum(json['totalAmount'] ?? json['total']);
+    final advancePayment = parseNum(json['advancePayment'] ?? json['advancePaid'] ?? json['advance']);
+    final rawBalance = json['balanceRemaining'] ?? json['balanceDue'] ?? json['balance'];
+    final resolvedTotal = totalAmount > 0 ? totalAmount : (consultationCharge + xrayCharge + pharmacyCharge + tCharge);
+    final balanceRemaining = rawBalance != null
+        ? parseNum(rawBalance)
+        : (advancePayment > 0 ? (resolvedTotal - advancePayment).clamp(0.0, double.infinity) : 0.0);
     final paymentMode = (json['paymentMode'] ?? json['payment'] ?? 'Cash').toString();
     final notes = (json['notes'] ?? '').toString();
 
@@ -219,7 +237,9 @@ class Invoice {
       treatmentNos: tNos > 0 ? tNos : 1,
       treatmentRate: tRate,
       customCharges: parsedCustom,
-      totalAmount: totalAmount > 0 ? totalAmount : (consultationCharge + xrayCharge + pharmacyCharge + tCharge),
+      totalAmount: resolvedTotal,
+      advancePayment: advancePayment,
+      balanceRemaining: balanceRemaining,
       paymentMode: paymentMode.isNotEmpty ? paymentMode : 'Cash',
       notes: notes,
     );

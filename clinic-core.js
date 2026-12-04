@@ -375,6 +375,11 @@
         return false;
     }
 
+    let _autoInvSeq = 1;
+    function isPlaceholderInvKey(k) {
+        return !k || k === 'sheet' || k === 'inv-sheet';
+    }
+
     function normalizeInvoiceRecord(inv, fallbackPatient) {
         if (!inv) return null;
         const p = fallbackPatient || {};
@@ -394,15 +399,23 @@
             tCharge = roundMoney(total - otherSum);
         }
 
+        const advancePayment = roundMoney(Math.max(0, parseNum(inv.advancePayment ?? inv.advancePaid ?? inv.advance)));
+        const rawBal = inv.balanceRemaining ?? inv.balanceDue ?? inv.balance;
+        const balanceRemaining = (rawBal !== undefined && rawBal !== null && rawBal !== '')
+            ? roundMoney(Math.max(0, parseNum(rawBal)))
+            : (advancePayment > 0 ? roundMoney(Math.max(0, total - advancePayment)) : 0);
+
         const nos = Math.max(1, parseInt(inv.treatmentNos || inv.nos, 10) || 1);
         const rate = roundMoney(parseNum(inv.treatmentRate || inv.rate) || (nos > 0 && tCharge > 0 ? tCharge / nos : tCharge));
         const rawDate = inv.date || inv.timestamp || p.latestVisit || localDateYmd();
         const dateYmd = normalizeYmd(rawDate) || String(rawDate).split(' ')[0];
         const doc = cleanDoctor(inv.doctorConsulted || inv.doctor || p.doctorConsulted || p.doctor) || 'Dr. Jeswin Jose BDS';
+        const rawInvId = String(inv.invoiceNo || inv.id || '').trim();
+        const resolvedInvId = rawInvId || (`INV-${(dateYmd || localDateYmd()).replace(/-/g, '')}-${String(_autoInvSeq++).padStart(4, '0')}`);
 
         return {
-            invoiceNo: String(inv.invoiceNo || inv.id || '').trim() || ('INV-' + Date.now().toString().slice(-6)),
-            id: String(inv.invoiceNo || inv.id || '').trim(),
+            invoiceNo: resolvedInvId,
+            id: resolvedInvId,
             opNumber: String(inv.opNumber || p.opNumber || '').trim(),
             timestamp: String(inv.timestamp || dateYmd || ''),
             date: dateYmd,
@@ -415,7 +428,7 @@
             age: String(inv.age || p.age || ''),
             doctorConsulted: doc,
             doctor: doc,
-            treatment: String(inv.treatment || inv.notes || inv.diseaseHistory || p.diseaseHistory || '').trim(),
+            treatment: String(inv.treatment || inv.notes || inv.diseaseHistory || (tCharge > 0 ? p.diseaseHistory : '') || '').trim(),
             treatmentCharge: tCharge,
             treatmentNos: nos,
             treatmentRate: rate,
@@ -424,6 +437,8 @@
             pharmacyCharge: pharm,
             customCharges: customCharges,
             totalAmount: total,
+            advancePayment: advancePayment,
+            balanceRemaining: balanceRemaining,
             paymentMode: String(inv.paymentMode || 'Cash').trim() || 'Cash',
             notes: String(inv.notes || '').trim(),
             driveFileUrl: String(inv.driveFileUrl || '').trim(),
@@ -487,6 +502,8 @@
                 pharmacyCharge: norm.pharmacyCharge,
                 customCharges: norm.customCharges,
                 totalAmount: norm.totalAmount,
+                advancePayment: norm.advancePayment,
+                balanceRemaining: norm.balanceRemaining,
                 paymentMode: norm.paymentMode,
                 invoiceNo: norm.invoiceNo,
                 driveFileUrl: norm.driveFileUrl
@@ -535,6 +552,8 @@
             xrayCharge: parseNum(patientRecord.xrayCharge),
             pharmacyCharge: parseNum(patientRecord.pharmacyCharge),
             totalAmount: parseNum(patientRecord.totalAmount),
+            advancePayment: parseNum(patientRecord.advancePayment),
+            balanceRemaining: parseNum(patientRecord.balanceRemaining),
             paymentMode: patientRecord.paymentMode || 'Cash',
             invoiceNo: normInv ? normInv.invoiceNo : (patientRecord.invoiceNo || ''),
             driveFileUrl: normInv ? normInv.driveFileUrl : (patientRecord.driveFileUrl || '')
@@ -635,6 +654,8 @@
             const colPharm = findCol(headers, ['pharm', 'medicin', 'medicine'], -1);
             const colCustom = findCol(headers, ['custom charges', 'custom', 'extra'], -1);
             const colTotal = findCol(headers, ['total amount', 'total', 'amount', 'fee'], -1);
+            const colAdvance = findCol(headers, ['advance payment', 'advance paid', 'advance'], -1);
+            const colBalance = findCol(headers, ['balance remaining', 'balance due', 'balance'], -1);
             const colPayMode = findCol(headers, ['payment mode', 'payment', 'mode', 'method'], -1);
             const colAddress = findCol(headers, ['address', 'place', 'location', 'city'], -1);
             const colDrive = findCol(headers, ['drive', 'url', 'link'], -1);
@@ -692,6 +713,8 @@
                     pharmacyCharge: rawPharm,
                     customCharges: colCustom >= 0 ? safeCell(r, colCustom) : [],
                     totalAmount: rawTotal,
+                    advancePayment: colAdvance >= 0 ? safeCell(r, colAdvance) : 0,
+                    balanceRemaining: colBalance >= 0 ? safeCell(r, colBalance) : '',
                     paymentMode: rawPayMode || 'Cash',
                     address: colAddress >= 0 ? safeCell(r, colAddress) : '',
                     driveFileUrl: rawDrive
@@ -740,6 +763,8 @@
             const colPharm = findCol(headers, ['pharm', 'medicin'], 12);
             const colCustom = findCol(headers, ['custom charges', 'custom', 'extra'], -1);
             const colTotal = findCol(headers, ['total amount', 'total', 'amount'], 13);
+            const colAdvance = findCol(headers, ['advance payment', 'advance paid', 'advance'], -1);
+            const colBalance = findCol(headers, ['balance remaining', 'balance due', 'balance'], -1);
             const colPay = findCol(headers, ['payment', 'mode'], 14);
             const colInv = findCol(headers, ['invoice'], 15, ['drive', 'url']);
             const colDrive = findCol(headers, ['drive', 'url', 'link'], 16);
@@ -805,6 +830,8 @@
                     pharmacyCharge: pCharge,
                     customCharges: customs,
                     totalAmount: totalAmt,
+                    advancePayment: colAdvance >= 0 ? roundMoney(Math.max(0, parseNum(safeCell(r, colAdvance)))) : 0,
+                    balanceRemaining: colBalance >= 0 ? roundMoney(Math.max(0, parseNum(safeCell(r, colBalance)))) : 0,
                     paymentMode: payMode,
                     invoiceNo: invNo,
                     driveFileUrl: driveUrl
@@ -990,6 +1017,8 @@
                     pharmacyCharge: parseNum(v.pharmacyCharge),
                     customCharges: parseCustomCharges(v.customCharges),
                     totalAmount: vTot,
+                    advancePayment: roundMoney(Math.max(0, parseNum(v.advancePayment ?? v.advancePaid ?? v.advance))),
+                    balanceRemaining: roundMoney(Math.max(0, parseNum(v.balanceRemaining ?? v.balanceDue ?? v.balance))),
                     paymentMode: v.paymentMode || 'Cash',
                     invoiceNo: v.invoiceNo || v.invoiceId || '',
                     driveFileUrl: v.driveFileUrl || '',
@@ -1006,6 +1035,8 @@
                     if (!existingV.driveFileUrl && cleanVisit.driveFileUrl) existingV.driveFileUrl = cleanVisit.driveFileUrl;
                     if (!existingV.opNumber && cleanVisit.opNumber) existingV.opNumber = cleanVisit.opNumber;
                     if (cleanVisit.totalAmount > 0 && !existingV.totalAmount) existingV.totalAmount = cleanVisit.totalAmount;
+                    if (cleanVisit.advancePayment > 0 && !existingV.advancePayment) existingV.advancePayment = cleanVisit.advancePayment;
+                    if (cleanVisit.balanceRemaining > 0 && !existingV.balanceRemaining) existingV.balanceRemaining = cleanVisit.balanceRemaining;
                 } else {
                     target.visits.push(cleanVisit);
                 }
@@ -1047,7 +1078,12 @@
             const key = cleanInvKey(norm.invoiceNo);
             const existing = invoices.find(i => {
                 const ik = cleanInvKey(i.invoiceNo);
-                return key && ik && ik === key;
+                if (!isPlaceholderInvKey(key) && !isPlaceholderInvKey(ik)) {
+                    return ik === key;
+                }
+                return samePatientIdentity(i, norm) &&
+                    i.date && norm.date && i.date === norm.date &&
+                    Math.abs(parseNum(i.totalAmount) - parseNum(norm.totalAmount)) < 0.5;
             });
 
             if (existing) {
@@ -1062,6 +1098,8 @@
                 if (norm.fullName && !existing.fullName) { existing.fullName = norm.fullName; existing.patientName = norm.fullName; }
                 if (norm.driveFileUrl && !existing.driveFileUrl) existing.driveFileUrl = norm.driveFileUrl;
                 if (norm.totalAmount > 0 && existing.totalAmount <= 0) existing.totalAmount = norm.totalAmount;
+                if (norm.advancePayment > 0 && existing.advancePayment <= 0) existing.advancePayment = norm.advancePayment;
+                if (norm.balanceRemaining > 0 && existing.balanceRemaining <= 0) existing.balanceRemaining = norm.balanceRemaining;
                 if (norm.paymentMode && existing.paymentMode === 'Cash' && norm.paymentMode !== 'Cash') existing.paymentMode = norm.paymentMode;
                 if (norm.doctorConsulted && existing.doctorConsulted.includes('Attending')) existing.doctorConsulted = norm.doctorConsulted;
                 // Re-reconcile treatmentCharge
@@ -1077,11 +1115,11 @@
         // 3a. Backfill missing patient OP / address from Invoices sheet before enriching invoices
         patients.forEach(p => {
             if (p.opNumber && p.address) return;
-            const visitKeys = new Set(p.visits.map(v => cleanInvKey(v.invoiceNo)).filter(k => k && k !== 'sheet'));
+            const visitKeys = new Set(p.visits.map(v => cleanInvKey(v.invoiceNo)).filter(k => !isPlaceholderInvKey(k)));
             const matchingInv = invoices.find(inv => {
                 const ik = cleanInvKey(inv.invoiceNo);
-                if (ik && visitKeys.has(ik)) return true;
-                return samePatientIdentity(p, { fullName: inv.fullName || inv.patientName, phone: inv.phone });
+                if (!isPlaceholderInvKey(ik) && visitKeys.has(ik)) return true;
+                return samePatientIdentity(p, { fullName: inv.fullName || inv.patientName, phone: inv.phone, opNumber: inv.opNumber });
             });
             if (matchingInv) {
                 if (!p.opNumber && matchingInv.opNumber) p.opNumber = matchingInv.opNumber;
@@ -1096,7 +1134,9 @@
                 const vTot = parseNum(v.totalAmount);
                 let matchedInv = invoices.find(inv => {
                     const ik = cleanInvKey(inv.invoiceNo);
-                    if (vKey && vKey !== 'sheet' && ik) return ik === vKey;
+                    if (!isPlaceholderInvKey(vKey) && !isPlaceholderInvKey(ik)) {
+                        return ik === vKey;
+                    }
                     return v.date && inv.date && v.date === inv.date && Math.abs(inv.totalAmount - vTot) < 0.5 && samePatientIdentity(p, inv);
                 });
 
@@ -1106,6 +1146,8 @@
                     if (v.pharmacyCharge > 0 && matchedInv.pharmacyCharge <= 0) matchedInv.pharmacyCharge = v.pharmacyCharge;
                     if (v.customCharges && v.customCharges.length > 0 && matchedInv.customCharges.length === 0) matchedInv.customCharges = v.customCharges;
                     if (v.treatment && v.treatment !== 'Dental Treatment & Procedure') matchedInv.treatment = v.treatment;
+                    if (v.advancePayment > 0 && matchedInv.advancePayment <= 0) matchedInv.advancePayment = v.advancePayment;
+                    if (v.balanceRemaining > 0 && matchedInv.balanceRemaining <= 0) matchedInv.balanceRemaining = v.balanceRemaining;
                     if (p.opNumber && !matchedInv.opNumber) matchedInv.opNumber = p.opNumber;
                     if (p.address && !matchedInv.address) matchedInv.address = p.address;
                     if (v.driveFileUrl && !matchedInv.driveFileUrl) matchedInv.driveFileUrl = v.driveFileUrl;
@@ -1115,10 +1157,13 @@
                     matchedInv.treatmentCharge = matchedInv.totalAmount > other ? (matchedInv.totalAmount - other) : 0;
                     matchedInv.treatmentRate = matchedInv.treatmentNos > 0 && matchedInv.treatmentCharge > 0
                         ? (matchedInv.treatmentCharge / matchedInv.treatmentNos) : matchedInv.treatmentCharge;
-                } else if (vTot > 0 || (v.invoiceNo && v.invoiceNo !== 'INV-SHEET')) {
+                } else if (vTot > 0 || !isPlaceholderInvKey(vKey)) {
+                    const synthNo = !isPlaceholderInvKey(vKey)
+                        ? v.invoiceNo
+                        : ('INV-' + (v.timestamp ? digitsOnly(v.timestamp).slice(0, 8) : (v.date ? v.date.replace(/-/g, '') : 'RECORD')) + '-' + String(_autoInvSeq++).padStart(3, '0'));
                     const newInv = normalizeInvoiceRecord({
                         ...v,
-                        invoiceNo: v.invoiceNo || ('INV-' + (v.timestamp ? digitsOnly(v.timestamp).slice(0, 8) : 'RECORD')),
+                        invoiceNo: synthNo,
                         patientName: p.fullName,
                         fullName: p.fullName,
                         phone: p.phone,
@@ -1134,14 +1179,30 @@
 
         // 4. Attach patient invoices back to each patient & sort everything newest first
         patients.forEach(p => {
-            const visitKeys = new Set(p.visits.map(v => cleanInvKey(v.invoiceNo)).filter(k => k && k !== 'sheet'));
+            const pOpKey = normalizeOpKey(p.opNumber);
+            const visitKeys = new Set(p.visits.map(v => cleanInvKey(v.invoiceNo)).filter(k => !isPlaceholderInvKey(k)));
             p.invoices = invoices.filter(inv => {
+                const invOpKey = normalizeOpKey(inv.opNumber);
+                if (pOpKey.length >= 2 && invOpKey.length >= 2 && pOpKey !== invOpKey) return false;
                 const ik = cleanInvKey(inv.invoiceNo);
-                if (ik && visitKeys.has(ik)) return true;
+                if (!isPlaceholderInvKey(ik) && visitKeys.has(ik)) return true;
                 return samePatientIdentity(p, inv);
             });
-            p.invoices.sort((a, b) => (b.date || b.invoiceNo || '').localeCompare(a.date || a.invoiceNo || ''));
-            p.visits.sort((a, b) => (b.timestamp || b.date || '').localeCompare(a.timestamp || a.date || ''));
+            p.invoices.sort((a, b) => {
+                const dA = a.date || '';
+                const dB = b.date || '';
+                if (dB !== dA) return dB.localeCompare(dA);
+                const tA = a.timestamp || '';
+                const tB = b.timestamp || '';
+                if (tB !== tA) return tB.localeCompare(tA);
+                return (b.invoiceNo || '').localeCompare(a.invoiceNo || '');
+            });
+            p.visits.sort((a, b) => {
+                const tA = a.timestamp || a.date || '';
+                const tB = b.timestamp || b.date || '';
+                if (tB !== tA) return tB.localeCompare(tA);
+                return (b.invoiceNo || '').localeCompare(a.invoiceNo || '');
+            });
             p.visitsCount = p.visits.length || 1;
             const visitTotal = roundMoney(p.visits.reduce((s, v) => s + parseNum(v.totalAmount), 0));
             const invTotal = roundMoney(p.invoices.reduce((s, i) => s + parseNum(i.totalAmount), 0));
@@ -1516,6 +1577,15 @@
                     <td colspan="4" style="text-align: right;">Net Amount Rs:</td>
                     <td style="text-align: right;">${formatMoney(total)}</td>
                 </tr>
+                ${(parseNum(inv.advancePayment) > 0 || parseNum(inv.balanceRemaining) > 0) ? `
+                <tr class="total-row">
+                    <td colspan="4" style="text-align: right;">Advance Paid Rs:</td>
+                    <td style="text-align: right;">${formatMoney(inv.advancePayment)}</td>
+                </tr>
+                <tr class="total-row">
+                    <td colspan="4" style="text-align: right;">Balance Remaining Rs:</td>
+                    <td style="text-align: right;">${formatMoney(inv.balanceRemaining)}</td>
+                </tr>` : ''}
             </tfoot>
         </table>
         <div class="inv-footer">
@@ -1606,7 +1676,7 @@ ${inv.phone ? `*Phone:* ${inv.phone}\n` : ''}${inv.doctorConsulted ? `*Doctor Co
 ${breakdown}
 ────────────────────────
 *NET AMOUNT:* ₹${parseNum(inv.totalAmount).toFixed(2)}
-*Payment Mode:* PAID (${inv.paymentMode || 'Cash'})
+${(parseNum(inv.advancePayment) > 0 || parseNum(inv.balanceRemaining) > 0) ? `*Advance Paid:* ₹${parseNum(inv.advancePayment).toFixed(2)}\n*Balance Remaining:* ₹${parseNum(inv.balanceRemaining).toFixed(2)}\n` : ''}*Payment Mode:* PAID (${inv.paymentMode || 'Cash'})
 ────────────────────────
 Thank you for choosing Manjaly Dental Care!
 ━━━━━━━━━━━━━━━━━━━━━━━━`;
@@ -1641,6 +1711,16 @@ Thank you for choosing Manjaly Dental Care!
         setEl('invModalOpNumber', inv.opNumber || '-');
         setEl('invModalDoctor', inv.doctorConsulted || 'Dr. Jeswin Jose BDS');
         setEl('invModalTotal', formatMoney(total));
+
+        const advAmt = parseNum(inv.advancePayment);
+        const balAmt = parseNum(inv.balanceRemaining);
+        const showAdvBal = advAmt > 0 || balAmt > 0;
+        const advRow = docRoot.getElementById('invModalAdvanceRow');
+        const balRow = docRoot.getElementById('invModalBalanceRow');
+        if (advRow) advRow.style.display = showAdvBal ? 'table-row' : 'none';
+        if (balRow) balRow.style.display = showAdvBal ? 'table-row' : 'none';
+        setEl('invModalAdvance', formatMoney(advAmt));
+        setEl('invModalBalance', formatMoney(balAmt));
 
         const phoneRow = docRoot.getElementById('invModalPhoneRow');
         if (phoneRow) phoneRow.style.display = inv.phone ? 'flex' : 'none';
@@ -1719,7 +1799,9 @@ Thank you for choosing Manjaly Dental Care!
                     treatmentNos: payload.treatmentNos || localInv.treatmentNos,
                     treatmentRate: payload.treatmentRate || localInv.treatmentRate,
                     customCharges: Array.isArray(payload.customCharges) ? payload.customCharges : localInv.customCharges,
-                    totalAmount: parseNum(payload.totalAmount) || parseNum(result.invoice.totalAmount)
+                    totalAmount: parseNum(payload.totalAmount) || parseNum(result.invoice.totalAmount),
+                    advancePayment: payload.advancePayment !== undefined ? parseNum(payload.advancePayment) : localInv.advancePayment,
+                    balanceRemaining: payload.balanceRemaining !== undefined ? parseNum(payload.balanceRemaining) : localInv.balanceRemaining
                 });
                 return { ok: true, synced: true, invoice: merged };
             }

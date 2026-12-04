@@ -919,11 +919,16 @@ document.addEventListener('DOMContentLoaded', () => {
     function handleShowInvoiceForVisit(visit, latestProfile) {
         pendingInvoiceVisit = visit;
         const vKey = C.cleanInvKey(visit.invoiceNo);
-        let matchingInv = vKey ? cachedInvoicesList.find(inv => C.cleanInvKey(inv.invoiceNo) === vKey) : null;
+        const validKey = Boolean(vKey && vKey !== 'sheet' && vKey !== 'inv-sheet');
+        let matchingInv = validKey ? cachedInvoicesList.find(inv => C.cleanInvKey(inv.invoiceNo) === vKey) : null;
         if (!matchingInv && visit.timestamp) {
             const vDate = C.normalizeYmd(visit.timestamp);
             const vTot = C.parseNum(visit.totalAmount);
-            matchingInv = cachedInvoicesList.find(inv => C.normalizeYmd(inv.date || inv.timestamp) === vDate && (vTot <= 0 || Math.abs(C.parseNum(inv.totalAmount) - vTot) < 1.0));
+            matchingInv = cachedInvoicesList.find(inv =>
+                C.samePatientIdentity(latestProfile, inv) &&
+                C.normalizeYmd(inv.date || inv.timestamp) === vDate &&
+                (vTot <= 0 || Math.abs(C.parseNum(inv.totalAmount) - vTot) < 1.0)
+            );
         }
         if (matchingInv) showPastInvoiceModal(matchingInv);
         else showVisitInvoice(visit, latestProfile);
@@ -986,6 +991,10 @@ document.addEventListener('DOMContentLoaded', () => {
                                 <span class="lbl">Total Amount:</span>
                                 <span class="val">₹${C.parseNum(inv.totalAmount).toFixed(2)}</span>
                             </div>
+                            ${(C.parseNum(inv.advancePayment) > 0 || C.parseNum(inv.balanceRemaining) > 0) ? `
+                            <div style="font-size:0.75rem; color:#b45309; font-weight:700; margin-top:4px;">
+                                Adv: ₹${C.parseNum(inv.advancePayment).toFixed(2)} • Bal: ₹${C.parseNum(inv.balanceRemaining).toFixed(2)}
+                            </div>` : ''}
                         </div>
                         <div class="inv-card-actions">
                             <button type="button" class="mini-btn btn-view-past-inv" data-inv-idx="${idx}">
@@ -1044,10 +1053,12 @@ document.addEventListener('DOMContentLoaded', () => {
     function showPastInvoiceModal(inv) {
         const localCached = C.readJsonStorage(C.STORAGE_KEYS.invoices, []);
         const invKey = C.cleanInvKey(inv.invoiceNo || inv.id);
-        const richInv = invKey ? localCached.find(i => C.cleanInvKey(i.invoiceNo) === invKey) : null;
-        const matchedVisit = invKey
+        const validKey = Boolean(invKey && invKey !== 'sheet' && invKey !== 'inv-sheet');
+        const richInv = validKey ? localCached.find(i => C.cleanInvKey(i.invoiceNo) === invKey) : null;
+        const isCurrentProfile = Boolean(currentPatientProfile && C.samePatientIdentity(currentPatientProfile, inv));
+        const matchedVisit = validKey
             ? (cachedVisitsList.find(v => C.cleanInvKey(v.invoiceNo) === invKey) ||
-               (currentPatientVisits.length === 1 ? currentPatientVisits[0] : null))
+               (isCurrentProfile && currentPatientVisits.length === 1 ? currentPatientVisits[0] : null))
             : null;
 
         const merged = C.normalizeInvoiceRecord({
@@ -1057,9 +1068,11 @@ document.addEventListener('DOMContentLoaded', () => {
             consultationCharge: C.parseNum(inv.consultationCharge) || (richInv ? C.parseNum(richInv.consultationCharge) : 0) || (matchedVisit ? C.parseNum(matchedVisit.consultationCharge) : 0),
             xrayCharge: C.parseNum(inv.xrayCharge) || (richInv ? C.parseNum(richInv.xrayCharge) : 0) || (matchedVisit ? C.parseNum(matchedVisit.xrayCharge) : 0),
             pharmacyCharge: C.parseNum(inv.pharmacyCharge) || (richInv ? C.parseNum(richInv.pharmacyCharge) : 0) || (matchedVisit ? C.parseNum(matchedVisit.pharmacyCharge) : 0),
+            advancePayment: C.parseNum(inv.advancePayment) || (richInv ? C.parseNum(richInv.advancePayment) : 0) || (matchedVisit ? C.parseNum(matchedVisit.advancePayment) : 0),
+            balanceRemaining: C.parseNum(inv.balanceRemaining) || (richInv ? C.parseNum(richInv.balanceRemaining) : 0) || (matchedVisit ? C.parseNum(matchedVisit.balanceRemaining) : 0),
             customCharges: (Array.isArray(inv.customCharges) && inv.customCharges.length) ? inv.customCharges : ((richInv && richInv.customCharges) || (matchedVisit && matchedVisit.customCharges) || []),
             treatment: inv.treatment || (richInv && richInv.treatment) || (matchedVisit && (matchedVisit.treatment || matchedVisit.diseaseHistory)) || ''
-        }, currentPatientProfile);
+        }, isCurrentProfile ? currentPatientProfile : null);
 
         currentSelectedInvoice = merged;
         populateAndOpenViewModal(merged);
@@ -1257,6 +1270,8 @@ document.addEventListener('DOMContentLoaded', () => {
             xrayCharge: xray,
             pharmacyCharge: pharmacy,
             totalAmount: total,
+            advancePayment: C.parseNum(effectiveVisit.advancePayment),
+            balanceRemaining: C.parseNum(effectiveVisit.balanceRemaining),
             paymentMode,
             date: invDate,
             timestamp: `${invDate} ${new Date().toTimeString().slice(0, 8)}`
